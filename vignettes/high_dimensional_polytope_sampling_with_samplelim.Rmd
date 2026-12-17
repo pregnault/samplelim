@@ -366,7 +366,7 @@ print(paste("Are sample1 and sample3 the same ? ", all(sample1 == sample3)))
 
 ## Working with a reduced polytope {#reduced_polytope}
 
-The sampling process uses a reduced polytope. The polytope $\mathcal{P} = \{ x \in \mathbb{R}^n: Ax = B, Gx \geq H \}$ is reduced to a polytope $\mathcal{P'} = \{ x \in \mathbb{R}^{n-k}: G'x \geq H' \}$ with full rank $n-k$, with $k$  the rank of the matrix $A$, $G' = GZ$, $H' = H-Gx_0$, where the matrix $Z$ is the basis of the right null space of $A$. Further, $x_0$ is a particular solution in $\mathcal{P}$.
+The sampling process uses a reduced polytope. The polytope $\mathcal{P} = \{ x \in \mathbb{R}^n: Ax = B, Gx \geq H \}$ is reduced to a polytope $\mathcal{P'} = \{ x \in \mathbb{R}^{n-k}: G'x \geq H' \}$ with full rank $n-k$, with $k$  the rank of the matrix $A$, $G' = GZ$, $H' = H-Gx_0$, where the matrix $Z$ is the basis of the right null space of $A$. Further, $x_0$ is a Chebyshev center of $\mathcal{P}$ (the center of a largest ball inside $\mathcal{P}$ within the affine space $\{Ax = B\}$), a point strictly inside $\mathcal{P}$, so that the origin of $\mathcal{P'}$ is a Chebyshev center of $\mathcal{P'}$; a point of $\mathcal{P}$ is $x = x_0 + Zy$, with $y \in \mathcal{P'}$.
 
 > **Note:** The following section is more theoretical and advanced. Studying the reduced polytope may be of interest to advanced readers but may be ignored by practitioners. For more information, see [Yao and Kane.](http://cran.nexr.com/web/packages/walkr/vignettes/walkr.pdf)
 
@@ -390,7 +390,7 @@ dim(reduced$G)
 k <- qr(full$A)$rank
 # Get the Z matrix
 reduced$Z
-# Get the particular solution x0
+# Get the Chebyshev center x0
 reduced$x0
 # Get the matrix G'
 reduced$G
@@ -398,7 +398,7 @@ reduced$G
 reduced$H
 ```
 
-The reduced polytope can now be sampled. The obtained sample leads to a sample of the full polytope by using `red2full()` in which the particular solution $x_0$ and the matrix $Z$ have to be given.
+The reduced polytope can now be sampled. The obtained sample leads to a sample of the full polytope by using `red2full()` in which the Chebyshev center $x_0$ and the matrix $Z$ have to be given.
 
 ```{r red2full_example}
 # Sampling the reduced polytope
@@ -418,7 +418,7 @@ sample_reduced2 <- full2red(sample_full, reduced$x0, reduced$Z)
 
 This section compare the execution time of the `xsample()`function from `{limSolve}` and the `rlim()` function from `{samplelim}`. Both functions use here the same MiW algorithm and the same sample size (1000 points).
 
-```{r comparison, message = FALSE, warning = FALSE}
+```{r comparison, message = FALSE, warning = FALSE, eval = FALSE}
 library("limSolve")
 
 # Execution time for xsample (limSolve)

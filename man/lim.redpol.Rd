@@ -13,34 +13,96 @@ red2full(sample, x0, Z)
 full2red(sample, x0, Z)
 }
 \arguments{
-\item{lim}{A list with four components \code{A}, \code{B}, \code{G} and \code{H} representing
-the polytope to be reduced.}
+\item{lim}{A list with components \code{G} and \code{H}, and possibly \code{A},
+\code{B}, \code{x0}, \code{Z} and the record \code{preprocess}: a \code{lim} object,
+as returned by \code{\link{df2lim}()}, or an object returned by one of the
+pre-processing functions.}
 
-\item{test}{A boolean if equal \code{TRUE} checks for additional equalities hidden in inequalities.}
+\item{test}{A boolean; if \code{TRUE} (the default), the implicit equalities hidden in
+the inequality constraints are moved to the equality constraints before the
+reduction. With \code{FALSE}, a polytope with such an equality has no interior point
+within \eqn{\{Ax = B\}}, and the function stops (apply \code{\link{lim.exfoliate}()}
+first). In the first versions of the package, \code{test = TRUE} only looked for
+the unknowns of range zero (\code{\link{pol.ranges}()}), which missed a fixed
+combination of unknowns.}
 
 \item{sample}{A matrix where each row corresponds to a point inside either the full or the reduced polytope.}
 
-\item{x0}{A numeric vector of size \eqn{n} corresponding to the particular solution used during the reduction.}
+\item{x0}{A numeric vector of size \eqn{n}, the reference point used during the reduction
+(returned by \code{lim.redpol()}): a Chebyshev center of the polytope, strictly inside it.}
 
 \item{Z}{The matrix used during the reduction of the polytope (returned by \code{lim.redpol()}).}
 }
 \value{
-A list with four components; namely:
+\code{lim}, updated: the components
 \itemize{
-  \item \code{G}
-  \item \code{H}
-  \item \code{x0}
-  \item \code{Z}
+  \item \code{G} and \code{H}, the reduced polytope \eqn{G'y \geq H'}, without the
+    constraints constant on \eqn{\{Ax = B\}};
+  \item \code{x0} and \code{Z}, the change of coordinates \eqn{x = x_0 + Z y} to the
+    unknowns of the model (composed with the previous one, if any);
+  \item \code{preprocess}, the record of the pre-processing (see
+    \code{\link{lim.trace}()});
 }
+are set, and \code{A} and \code{B} are removed. The other components (names and
+numbers of the declared constraints, for instance) are left unchanged.
 }
 \description{
-The function \code{lim.redpol()} takes as input a polytope  and returns its projection into the non-empty reduced polytope.
-Precisely, taking the polytope \eqn{\mathcal{P}= \{ x \in \mathbb{R}^n: Ax = B, Gx \geq H \}} as input, the function returns 
+The function \code{lim.redpol()} takes as input a polytope and returns its projection
+into the non-empty reduced polytope. Precisely, taking the polytope
+\eqn{\mathcal{P}= \{ x \in \mathbb{R}^n: Ax = B, Gx \geq H \}} as input, the function
+returns the \code{lim} object updated with
 \itemize{
-\item the matrix \code{Z}, basis of the right null space of A and \eqn{x_0} a particular solution of \eqn{P}, used for the reduction;
-\item the matrix \eqn{G'=GZ} and the vector \eqn{H'=H-Gx_0} describing the reduced polytope \eqn{\mathcal{P'}= \{ x \in \mathbb{R}^{n-k}: G'x \geq H'\}} with \eqn{k=\mathtt{rank}(A)}.
+\item the matrix \code{Z}, an orthonormal basis of the right null space of \code{A},
+  and \eqn{x_0}, a Chebyshev center of \eqn{\mathcal{P}} (see
+  \code{\link{pol.center}()}), used for the reduction: every point of
+  \eqn{\{Ax = B\}} reads \eqn{x = x_0 + Z y};
+\item the matrix \eqn{G'=GZ} and the vector \eqn{H'=H-Gx_0} describing the reduced
+  polytope \eqn{\mathcal{P'}= \{ y \in \mathbb{R}^{n-k}: G'y \geq H'\}}, with
+  \eqn{k} the rank of \code{A}. The origin is a Chebyshev center of
+  \eqn{\mathcal{P'}}, hence strictly interior.
  }
- 
+}
+\details{
+Before the change of coordinates, the description is prepared so that the reduced
+polytope is of full dimension and has no constant constraint:
+\enumerate{
+\item the equality constraints that are linear combinations of the previous ones are
+  removed, so that \code{A} has full row rank;
+\item if \code{test} is \code{TRUE} (the default), the implicit equalities, that is,
+  the inequality constraints holding as equalities on the whole of
+  \eqn{\mathcal{P}}, are moved from \code{G} to \code{A}, one at a time, as by
+  \code{\link{pol.exfoliate}()}. This finds every hidden equality, a fixed
+  combination of unknowns (\eqn{x_1 + x_2 = 1} forced by the inequalities) as well as
+  a fixed unknown;
+\item the inequality constraints constant on \eqn{\{Ax = B\}} (in particular the zero
+  rows of \code{G}) are removed: they would be zero rows of \eqn{G'}. Those holding
+  as equalities are implicit equalities, implied by \eqn{Ax = B}; the others are
+  redundant.
+}
+The redundant inequality constraints that are not constant on \eqn{\{Ax = B\}} are
+kept: removing them is the task of \code{\link{lim.exfoliate}()}, the first step of
+the default pre-processing (exfoliate, reduce, round).
+
+The object may be at any stage of the pre-processing: raw, as returned by
+\code{\link{df2lim}()}; exfoliated; or already reduced or rounded, described by
+\code{G} and \code{H} in coordinates \eqn{y} with \eqn{x = x_0 + Z y}, possibly with
+equality constraints in these coordinates (added by \code{\link{lim.exfoliate}()} to
+a reduced polytope found flat). The new change of coordinates is then composed with
+the previous one, so that \code{x0} and \code{Z} always map the reduced polytope to the
+unknowns of the model. Without equality constraints (and none found by \code{test}),
+\code{Z} is the identity, and the reduction only moves the origin to a Chebyshev
+center.
+
+The record of the pre-processing, returned by \code{\link{lim.trace}()}, is created if
+needed and updated with the step \code{"reduce"}: the implicit equalities found by
+\code{test}, the redundant equalities, the constant inequalities removed, and the
+equalities absorbed into \code{x0} and \code{Z} (status \code{"kept"}, without a
+current row).
+
+The entries of \code{Z}, \eqn{G'} and \eqn{H'} smaller than
+\code{sqrt(.Machine$double.eps)} in absolute value are set to zero, as in the first
+versions of the package.
+
  The function \code{full2red()} (resp. \code{red2full()}) turns a sample of points inside the full polytope \eqn{\mathcal{P}} (resp. inside the reduced polytope \eqn{\mathcal{P'}})
  into the sample of corresponding points inside the reduced polytope \eqn{\mathcal{P'}} (resp. the full polytope \eqn{\mathcal{P}}).
 }
@@ -48,5 +110,18 @@ Precisely, taking the polytope \eqn{\mathcal{P}= \{ x \in \mathbb{R}^n: Ax = B, 
 DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
 BOWF <- df2lim(DF)
 BOWFred <- lim.redpol(BOWF)
-str(BOWFred, max.length = 1)
+dim(BOWFred$G)
+lim.trace(BOWFred)
+
+# x1 + x2 + x3 + x4 = 2, x1 + x2 >= 1, x3 + x4 >= 1 and 0 <= x <= 1 force
+# x1 + x2 = 1, which test = TRUE finds: the reduced polytope is of dimension 2
+lim <- list(A = matrix(1, 1, 4), B = 2,
+            G = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4)),
+            H = c(1, 1, rep(0, 4), rep(-1, 4)))
+red <- lim.redpol(lim)
+ncol(red$G)
+lim.trace(red)$G
+}
+\seealso{
+\code{\link{lim.exfoliate}()} and \code{\link{lim.trace}()}.
 }
