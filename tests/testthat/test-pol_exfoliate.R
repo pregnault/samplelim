@@ -79,6 +79,7 @@ test_that("pol.exfoliate leaves a description without redundancy untouched", {
   expect_equal(exf$G, sq$G)
   expect_named(exf, c("A", "B", "G", "H", "implicit", "redundant", "value",
                       "redundant_eq"))
+  expect_identical(attr(exf, "implicit_rows"), integer(0))
 })
 
 test_that("pol.exfoliate removes a redundant equality and tests within {Ax = B}", {
@@ -184,7 +185,135 @@ test_that("pol.exfoliate finds the 28 redundant constraints of BOWF-short", {
   expect_identical(full$redundant, exf$redundant)
   expect_false(any(full$implicit))
   expect_false(any(full$redundant_eq))
+  expect_identical(attr(full, "implicit_rows"), integer(0))
   expect_identical(full$A, BOWF$A)
   # without the equalities, the programs miss some of them
   expect_lt(sum(pol.exfoliate(G = BOWF$G, H = BOWF$H)$redundant), 28)
+})
+
+# Implicit equalities (.pol_implicit) ----
+
+test_that("pol.exfoliate moves a hidden implicit equality to A", {
+  # x1 + x2 + x3 + x4 = 2, x1 + x2 >= 1, x3 + x4 >= 1, 0 <= x <= 1 force x1 + x2 = 1
+  # and x3 + x4 = 1, a fixed combination of unknowns, none of them fixed
+  A <- matrix(1, 1, 4); B <- 2
+  G <- rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4))
+  H <- c(1, 1, rep(0, 4), rep(-1, 4))
+  exf <- pol.exfoliate(A = A, B = B, G = G, H = H)
+  expect_equal(exf$implicit, c(TRUE, TRUE, rep(FALSE, 8)))
+  # x3 + x4 = 1 follows from the two others: only x1 + x2 = 1 is appended
+  expect_equal(exf$A, rbind(A, G[1, ]))
+  expect_equal(exf$B, c(B, 1))
+  expect_identical(attr(exf, "implicit_rows"), 1L)
+  expect_equal(exf$value[1:2], c(1, 1))
+  expect_true(all(is.na(exf$value[-(1:2)])))
+  # then x1 <= 1 follows from x1 + x2 = 1 and x2 >= 0, and so on: 4 of the 8 bounds
+  expect_equal(sum(exf$redundant), 4)
+  expect_false(any(exf$implicit & exf$redundant))
+  expect_equal(nrow(exf$G), 4)
+  # the polytope now has an interior point within {Ax = B}
+  expect_gt(pol.center(A = exf$A, B = exf$B, G = exf$G, H = exf$H,
+                       type = "chebyshev")$radius, 0.1)
+})
+
+test_that("pol.exfoliate moves a fixed flux, written as two inequalities, once", {
+  # the segment {x2 = 0, -1 <= x1 <= 1}, written x2 >= 0 and -x2 >= 0
+  G <- rbind(c(-1, 0), c(1, 0), c(0, 1), c(0, -1)); H <- c(-1, -1, 0, 0)
+  exf <- pol.exfoliate(G = G, H = H)
+  expect_equal(exf$implicit, c(FALSE, FALSE, TRUE, TRUE))
+  expect_equal(exf$A, matrix(c(0, 1), 1))     # one of the two, A keeping full rank
+  expect_equal(exf$B, 0)
+  expect_identical(attr(exf, "implicit_rows"), 3L)
+  expect_equal(exf$value[3:4], c(0, 0))
+  expect_equal(nrow(exf$G), 2)
+  # the same with declared equalities: the implicit one is appended after them
+  A <- matrix(c(1, 0, 0), 1); B <- 0.5
+  exf <- pol.exfoliate(A = A, B = B, G = cbind(G, 0), H = H)
+  expect_equal(exf$A, rbind(A, c(0, 1, 0)))
+  expect_identical(attr(exf, "implicit_rows"), 3L)
+})
+
+test_that("pol.exfoliate appends an implicit equality whatever the scale of the rows", {
+  # 1e4 (x1 + x2) = 2e4, 1e-4 (x1 - x2) >= 0 and 1e-4 (x2 - x1) >= 0: x1 = x2 = 1
+  G <- rbind(1e-4 * c(1, -1, 0), 1e-4 * c(-1, 1, 0), rbind(diag(3), -diag(3)))
+  H <- c(0, 0, 0, 0, 0, -3, -3, -1)
+  exf <- pol.exfoliate(A = 1e4 * matrix(c(1, 1, 0), 1), B = 2e4, G = G, H = H)
+  expect_equal(exf$implicit[1:2], c(TRUE, TRUE))
+  expect_equal(qr(exf$A / sqrt(rowSums(exf$A^2)))$rank, 2)
+  expect_gt(max(abs(exf$A %*% c(2, 0, 0.5) - exf$B)), 1e-6)   # (2, 0, .) is not in P
+})
+
+test_that("pol.exfoliate keeps a row almost constant on {Ax = B} that cuts the polytope", {
+  # x1 + x3 = 0 and (1 + 1e-8) x1 + x3 >= 0, that is 1e-8 x1 >= 0
+  G <- rbind(c(1 + 1e-8, 0, 1), rbind(diag(3), -diag(3))); H <- c(0, rep(-1, 6))
+  exf <- pol.exfoliate(A = matrix(c(1, 0, 1), 1), B = 0, G = G, H = H)
+  expect_false(exf$redundant[1])
+  expect_false(exf$implicit[1])
+})
+
+test_that("pol.exfoliate takes as value of an implicit equality the middle of its range", {
+  # 1e-10 <= x1 <= 2e-10, 0 <= x2 <= 1, and the redundant x1 >= 0 first
+  G <- rbind(c(1, 0), c(1, 0), c(-1, 0), c(0, 1), c(0, -1)); H <- c(0, 1e-10, -2e-10, 0, -1)
+  exf <- pol.exfoliate(G = G, H = H)
+  expect_equal(nrow(exf$A), 1)
+  v <- exf$B / exf$A[1, 1]
+  expect_gte(v, 1e-10); expect_lte(v, 2e-10)
+  expect_equal(exf$value[attr(exf, "implicit_rows")], exf$B)
+})
+
+test_that("pol.exfoliate flattens a thin polygon to its middle", {
+  # the rectangle [0, 1] x [0, 1e-8]: Chebyshev radius 5e-9, below the threshold
+  # 2 sqrt(eps) = 3e-8, and x2 >= 0 has a gap of 1e-8: x2 = 5e-9 is appended, and
+  # -x2 >= -1e-8 is then constant and tight on it, up to the margin of the solver
+  G <- rbind(c(1, 0), c(-1, 0), c(0, 1), c(0, -1)); H <- c(0, -1, 0, -1e-8)
+  exf <- pol.exfoliate(G = G, H = H)
+  expect_equal(exf$implicit, c(FALSE, FALSE, TRUE, TRUE))
+  expect_identical(attr(exf, "implicit_rows"), 3L)
+  expect_equal(exf$B, 5e-9, tolerance = 1e-6)
+  expect_equal(exf$G, G[1:2, ])
+})
+
+test_that("pol.exfoliate moves one implicit equality at a time", {
+  # x2 = 0, written x2 >= 0 and -x2 >= 0, 0 <= x1 <= 1 and x1 + M x2 >= 0.05: the segment
+  # [0.05, 1] x {0}. Within R^2, the last row is almost along x2 = 0, and nearly tight on
+  # the polytope; once x2 = 0 is in A, it is the bound x1 >= 0.05, far from tight.
+  G <- rbind(c(0, 1), c(0, -1), c(1, 0), c(-1, 0), c(1, 1e8)); H <- c(0, 0, 0, -1, 0.05)
+  exf <- pol.exfoliate(G = G, H = H)
+  expect_equal(exf$implicit, c(TRUE, TRUE, FALSE, FALSE, FALSE))
+  expect_equal(exf$redundant, c(FALSE, FALSE, TRUE, FALSE, FALSE))
+  expect_equal(exf$A, matrix(c(0, 1), 1))
+  expect_equal(exf$B, 0)
+  expect_equal(exf$G, G[4:5, ])
+  # the segment [0.05, 1] is kept: on x2 = 0, the kept rows read -x1 >= -1, x1 >= 0.05
+  # (GLPK, given the row of coefficient 1e8 with x2 = 0 as two inequalities, returns no
+  # optimum, hence the check on x1 alone)
+  G1 <- exf$G[, 1, drop = FALSE]
+  expect_equal(.support(G1, exf$H, 1), 1)
+  expect_equal(-.support(G1, exf$H, -1), 0.05)
+})
+
+test_that("pol.exfoliate refuses, in bounded time, a polytope too small for the tolerances", {
+  # equilateral triangle of inradius 2.5e-8 (width 7.5e-8): no ball of radius 3e-8, and
+  # no constraint within 6e-8 of an implicit equality
+  G <- rbind(c(0, 1), c(-sqrt(3) / 2, -1 / 2), c(sqrt(3) / 2, -1 / 2)); H <- rep(-2.5e-8, 3)
+  elapsed <- system.time(expect_error(pol.exfoliate(G = G, H = H), "Chebyshev radius"))
+  expect_lt(elapsed[["elapsed"]], 5)
+  expect_false(any(pol.exfoliate(G = G, H = 1e6 * H)$implicit))     # rescaled
+})
+
+test_that(".pol_implicit returns the affine space and the rows left to test", {
+  G <- rbind(c(-1, 0), c(1, 0), c(0, 1), c(0, -1)); H <- c(-1, -1, 0, 0)
+  imp <- .pol_implicit(NULL, NULL, G, H)
+  expect_equal(imp$rows, 3L)
+  expect_equal(imp$live, c(TRUE, TRUE, FALSE, FALSE))
+  expect_equal(imp$folds, 1L)
+  expect_equal(ncol(imp$aff$Z), 1L)
+  expect_equal(abs(as.numeric(imp$aff$Z)), c(1, 0))   # the line x2 = 0
+  expect_equal(imp$aff$x0[2], 0)
+  # a full-dimensional polytope: nothing moved, x0 at the Chebyshev center
+  sq <- .square()
+  imp <- .pol_implicit(NULL, NULL, sq$G, sq$H)
+  expect_identical(imp$rows, integer(0))
+  expect_null(imp$A)
+  expect_equal(imp$aff$x0, c(0, 0), tolerance = 1e-12)
 })

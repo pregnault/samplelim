@@ -2,7 +2,7 @@
 % Please edit documentation in R/pol_exfoliate.R
 \name{pol.exfoliate}
 \alias{pol.exfoliate}
-\title{Exfoliate a polytope: redundant inequalities and equalities}
+\title{Exfoliate a polytope: implicit equalities and redundant constraints}
 \usage{
 pol.exfoliate(A = NULL, B = NULL, G, H, tol = 1e-09)
 }
@@ -25,12 +25,14 @@ distance within \eqn{\{Ax = B\}}.}
 \value{
 A list with eight components; namely:
 \itemize{
-\item \code{A} and \code{B}, without the redundant equality constraints (\code{NULL}
-  if there are no equality constraints left);
-\item \code{G} and \code{H}, without the redundant constraints and the implicit
-  equalities;
+\item \code{A} and \code{B}, without the redundant equality constraints, and with the
+  implicit equalities that are not implied by them appended at the end, in the order
+  in which they are found (\code{NULL} if there are no equality constraints at all);
+\item \code{G} and \code{H}, without the implicit equalities and the redundant
+  constraints;
 \item \code{implicit}, a logical vector with one entry per row of the input \code{G},
-  \code{TRUE} for the implicit equalities, removed from \code{G};
+  \code{TRUE} for the implicit equalities, removed from \code{G} (and appended to
+  \code{A} unless implied by it);
 \item \code{redundant}, a logical vector with one entry per row of the input \code{G},
   \code{TRUE} for the redundant constraints, removed from \code{G};
 \item \code{value}, a numeric vector with one entry per row of the input \code{G}: for
@@ -39,6 +41,9 @@ A list with eight components; namely:
 \item \code{redundant_eq}, a logical vector with one entry per row of the input
   \code{A}, \code{TRUE} for the redundant equality constraints, removed from \code{A}.
 }
+The list has the attribute \code{implicit_rows}, an integer vector: the indices, in
+the input \code{G}, of the rows appended to \code{A}, in the order of the appended
+rows of \code{A}.
 }
 \description{
 The function \code{pol.exfoliate()} cleans the description of a given polytope
@@ -47,6 +52,8 @@ being optional, without changing the polytope, up to the tolerances given below:
 \enumerate{
 \item the redundant equality constraints, that is, the rows of \code{A} that are linear
   combinations of the previous rows, are removed;
+\item the implicit equalities, that is, the inequality constraints holding as
+  equalities on the whole of \eqn{\mathcal{P}}, are moved from \code{G} to \code{A};
 \item the redundant inequality constraints, that is, those implied by the others, are
   removed;
 \item the inequality constraints constant on \eqn{\{Ax = B\}} are removed: those
@@ -66,18 +73,34 @@ space, so that the tolerances are distances. A constraint constant on
 \eqn{\{Ax = B\}} is compared with \code{H} directly: an implicit equality if it holds
 as an equality, redundant if it holds strictly, the polytope being empty otherwise.
 
+Constraint \eqn{i} is an implicit equality if its gap, the largest distance from a
+point of \eqn{\mathcal{P}} to its hyperplane \eqn{\langle g_i, x \rangle = H_i}
+within \eqn{\{Ax = B\}}, is zero, \eqn{g_i} being the \eqn{i}-th row of \code{G}.
+There is none when \eqn{\mathcal{P}} contains a ball of \eqn{\{Ax = B\}} of radius
+larger than \eqn{\varepsilon} = \code{2 * sqrt(.Machine$double.eps)}, twice the
+threshold of \code{\link{pol.center}()}, which one linear program checks. Otherwise,
+one linear program per constraint gives its gap, and the constraint of smallest gap,
+if at most \eqn{2\varepsilon}, is moved to \code{A}, with the middle of the range of
+\eqn{\langle g_i, x \rangle} over \eqn{\mathcal{P}} as value (\eqn{H_i} itself for a
+gap at the level of rounding errors). The gaps of the other constraints change with
+\eqn{\{Ax = B\}}: they are computed again, one implicit equality being moved at a
+time, until \eqn{\mathcal{P}} contains such a ball. A polytope of Chebyshev radius at
+most \eqn{\varepsilon} without a constraint of gap at most \eqn{2\varepsilon} is
+refused: it should be rescaled.
+
 Constraint \eqn{i} is redundant if the minimum of \eqn{\langle g_i, x \rangle} under
 \eqn{Ax = B} and the other inequality constraints is at least \eqn{H_i}, up to
-\code{tol}, \eqn{g_i} being the \eqn{i}-th row of \code{G}: one linear program per
-constraint. The constraints are tested in turn, in their order, against those still
-kept, so that of two identical constraints the first one is removed and the second one
-kept. A linear program that fails keeps the constraint, with a warning.
+\code{tol}: one linear program per constraint. The constraints are tested in turn, in
+their order, against those still kept, so that of two identical constraints the first
+one is removed and the second one kept. A linear program that fails keeps the
+constraint, with a warning.
 
 The tests being made within \eqn{\{Ax = B\}}, they give the same result on the
 polytope and on its reduction to the coordinates of \eqn{\{Ax = B\}}. The tolerances
 are absolute, in the units of the unknowns: a polytope much smaller than 1 in some
-direction should be rescaled. Removing a constraint redundant up to \code{tol} may add
-to \eqn{\mathcal{P}} a slice of thickness at most \code{tol}.
+direction should be rescaled. Moving a constraint of nonzero gap to \code{A} keeps a
+slice of \eqn{\mathcal{P}} only, and removing a constraint redundant up to \code{tol}
+may add to \eqn{\mathcal{P}} a slice of thickness at most \code{tol}.
 }
 \examples{
 # The square [-1, 1]^2, with x1 >= -5 (implied by x1 >= -1) and x1 >= -1 written twice
@@ -86,6 +109,13 @@ H <- c(-1, -1, -1, -1, -5, -1)
 exf <- pol.exfoliate(G = G, H = H)
 exf$redundant   # the first copy of x1 >= -1, and x1 >= -5
 exf$G
+
+# The segment [0, 1] x {0}, its equality x2 = 0 written as x2 >= 0 and -x2 >= 0
+G <- rbind(c(1, 0), c(-1, 0), c(0, 1), c(0, -1))
+exf <- pol.exfoliate(G = G, H = c(0, -1, 0, 0))
+exf$implicit    # both halves of x2 = 0
+exf$A           # x2 = 0 once, A keeping full row rank
+attr(exf, "implicit_rows")
 
 }
 \references{

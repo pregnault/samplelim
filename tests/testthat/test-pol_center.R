@@ -86,6 +86,10 @@ test_that("pol.center finds an interior point once the implicit equalities are i
   expect_equal(ch$radius, sqrt(2) / 2, tolerance = 1e-8)
   expect_lt(max(abs(A2 %*% ch$center - B2)), 1e-12)
   expect_gt(min((G %*% ch$center - H)[3:10]), 0)
+  # pol.exfoliate() finds this equality itself, and appends it in the same form
+  exf <- pol.exfoliate(A = A, B = B, G = G, H = H)
+  expect_equal(exf$A, A2)
+  expect_equal(exf$B, B2)
 })
 
 test_that("pol.center satisfies Ax = B on a row with coefficients of very different sizes", {
