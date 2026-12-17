@@ -7,11 +7,13 @@
 #'
 #' The Chebyshev center is the center of the largest ball inscribed in \eqn{\mathcal{P}},
 #' the ball being taken in the affine space \eqn{\{Ax = B\}}. It is computed by one linear
-#' program, and need not be unique. The solver satisfies \eqn{Ax = B} up to its own
-#' tolerance only, an error that a row of \code{G} with coefficients of very different
-#' sizes amplifies: beyond rounding errors, the point is projected onto \eqn{\{Ax = B\}},
-#' and its radius computed again. It is then an interior point of \eqn{\mathcal{P}}, close
-#' to a Chebyshev center.
+#' program, and need not be unique. The program is solved in orthonormal coordinates
+#' \eqn{z} of \eqn{\{Ax = B\}} (\eqn{x = x_0 + Zz}), each row of \code{G} being
+#' divided by its norm within \eqn{\{Ax = B\}}, as in the exfoliation: the equalities
+#' then hold by construction, and a row of \code{G} with coefficients of very different
+#' sizes, once restricted to \eqn{\{Ax = B\}}, no longer upsets the solver. Should the
+#' point still miss \eqn{Ax = B} beyond rounding errors, it is projected onto
+#' \eqn{\{Ax = B\}}, and its radius computed again.
 #'
 #' The analytic center maximises the product of the margins
 #' \eqn{\langle g_i, x \rangle - H_i}, \eqn{g_i} being the \eqn{i}-th row of \code{G}. It
@@ -78,18 +80,24 @@ pol.center <- function(A = NULL, B = NULL, G, H, type = c("analytic", "chebyshev
   # factor by which the margin g_i x - H_i shrinks when x moves by one unit inside
   # {Ax = B}, which is what the inscribed ball needs. .pol_affine() also stops at once
   # when Ax = B has no solution.
-  Z <- .pol_affine(A, B, ncol(G))$Z
+  aff <- .pol_affine(A, B, ncol(G))
+  Z <- aff$Z
   s <- sqrt(rowSums((G %*% Z)^2))
   # s_i = 0 for an inequality constant on {Ax = B}: a zero row of G, or a combination of
   # the rows of A. The threshold is relative to the norm of g_i, so that a row which is
-  # constant up to rounding errors is recognised whatever its scale.
-  s[s <= sqrt(.Machine$double.eps) * sqrt(rowSums(G^2))] <- 0
-  if (identical(type, "chebyshev")) return(.pol_chebyshev(A, B, G, H, s))
+  # constant up to rounding errors is recognised whatever its scale. It is that of the
+  # exfoliation (.pol_rows()), 1e3 times the machine epsilon: a part within {Ax = B} of
+  # relative size sqrt(.Machine$double.eps), the former threshold, is not a rounding
+  # error. With f2 = 0 in A, the row f1 + 1e8 f2 >= 0.05 is the bound f1 >= 0.05, whose
+  # part within {Ax = B} has relative size 1e-8: the former threshold took it for a
+  # constant row, and left the polytope unbounded below once f1 >= 0 was removed.
+  s[s <= 1e3 * .Machine$double.eps * sqrt(rowSums(G^2))] <- 0
+  if (identical(type, "chebyshev")) return(.pol_chebyshev(A, B, G, H, s, aff))
 
   # The Newton iterations need a strictly interior starting point: the Chebyshev center
   # by default, which the linear program provides, or the point given by the user,
   # checked first.
-  c0 <- if (is.null(x0)) .pol_chebyshev(A, B, G, H, s)$center else as.numeric(x0)
+  c0 <- if (is.null(x0)) .pol_chebyshev(A, B, G, H, s, aff)$center else as.numeric(x0)
   if (!is.null(A) && max(abs(A %*% c0 - B)) > sqrt(.Machine$double.eps) * max(1, abs(B)))
     stop("x0 must satisfy the equality constraints (Ax = B).")
   # The barrier in the coordinates z, the starting point being the origin: G (c0 + Z z)
@@ -119,33 +127,56 @@ lim.center <- function(lim, type = c("analytic", "chebyshev"), x0 = NULL,
 }
 
 
-# Chebyshev center, by one linear program in (x, r): maximise r subject to Ax = B and
-# g_i x - s_i r >= H_i. The second constraint says that the ball of center x and radius r
-# within {Ax = B} lies in the half-space g_i x >= H_i, since the smallest value of g_i y
-# on that ball is g_i x - s_i r. For s_i = 0 it reduces to g_i x >= H_i, which a feasible
-# x must satisfy anyway.
+# Chebyshev center, by one linear program in the orthonormal coordinates z of {Ax = B}
+# (x = x0 + Z z, aff from .pol_affine(), as in pol.center()) and the radius r: maximise r
+# subject to (g_i Z / s_i) z - r >= (H_i - g_i x0) / s_i for every row with s_i > 0, s_i
+# being the norm of g_i Z (the norm of g_i within {Ax = B}). The constraint says that
+# the ball of center x and radius r within {Ax = B} lies in the half-space g_i x >= H_i,
+# since the smallest value of g_i y on that ball is g_i x - s_i r.
 #
-# The program is solved directly by Rglpk rather than by .pol_lp(), since it has
-# equality rows, which .pol_lp() does not take; it uses the same time limit, and reads
-# the status of GLPK as such (5 = optimal), as .pol_lp() does.
-.pol_chebyshev <- function(A, B, G, H, s) {
-  n <- ncol(G)
-  mat <- cbind(G, -s); dir <- rep(">=", nrow(G)); rhs <- H
-  if (!is.null(A)) {
-    mat <- rbind(cbind(A, 0), mat); dir <- c(rep("==", nrow(A)), dir); rhs <- c(B, rhs)
+# Why in the coordinates of {Ax = B}, and not in x with Ax = B as equality rows:
+# - in x, the solver meets Ax = B up to its own tolerance only, and a row of G with
+#   coefficients of very different sizes turns that error into a large error on the
+#   margin. With f2 = 0, 0 <= f1 <= 1 and f1 + 1e8 f2 >= 0.05, once the exfoliation has
+#   removed f1 >= 0 (implied on f2 = 0), GLPK reported the program in x unbounded
+#   (status 6), even with the right s_i: f2 = 0 is met only up to the tolerance of the
+#   solver, which the coefficient 1e8 amplifies, so that f1 seems free to decrease. In
+#   z, the row f1 + 1e8 f2 >= 0.05 is the bound f1 >= 0.05, and Ax = B holds by
+#   construction (the threshold of s_i in pol.center() matters as well, see there);
+# - dividing each row by s_i makes it a unit normal within {Ax = B}, as in the
+#   exfoliation (.pol_rows()): the coefficients of the program are of order 1 whatever
+#   the scale of the rows, and the radius r is a distance;
+# - a row with s_i = 0 (see pol.center()) is constant on {Ax = B}: it bounds no ball,
+#   and is left out of the program. It is checked instead at x0, with the margin of
+#   .pol_rows() (relative to H_i and to |g_i| |x0|): if it does not hold, the polytope
+#   is empty and no interior point exists;
+# - without any row with s_i > 0, or when {Ax = B} is a single point (Z has no
+#   column), no inequality bounds a ball of positive radius in a nonempty space of
+#   directions: the polytope is unbounded or a point, and there is no Chebyshev center.
+#
+# The program is solved by .pol_lp(), with its time limit and its reading of the status
+# of GLPK; z is free, r nonnegative.
+.pol_chebyshev <- function(A, B, G, H, s, aff = .pol_affine(A, B, ncol(G))) {
+  k <- ncol(aff$Z); use <- s > 0
+  hz <- H - as.numeric(G %*% aff$x0)
+  margin <- sqrt(.Machine$double.eps) *
+    pmax(1, abs(H), sqrt(rowSums(G^2)) * sqrt(sum(aff$x0^2)))
+  ok <- k > 0L && any(use) && !any(hz[!use] > margin[!use])
+  x <- aff$x0; r <- 0
+  if (ok) {
+    Gz <- (G %*% aff$Z)[use, , drop = FALSE] / s[use]
+    sol <- .pol_lp(c(numeric(k), 1), cbind(Gz, -1), hz[use] / s[use], max = TRUE, free = k)
+    ok <- sol$status == "optimal"
+    if (ok) {
+      x <- aff$x0 + as.numeric(aff$Z %*% sol$solution[seq_len(k)])
+      r <- sol$solution[k + 1L]
+    }
   }
-  # x is free, r nonnegative (GLPK's default lower bound of 0).
-  sol <- Rglpk_solve_LP(obj = c(numeric(n), 1), mat = mat, dir = dir, rhs = rhs,
-                        bounds = list(lower = list(ind = seq_len(n), val = rep(-Inf, n))),
-                        max = TRUE,
-                        control = list(canonicalize_status = FALSE,
-                                       tm_limit = .pol_tm_limit))
-  ok <- sol$status == 5L
-  x <- sol$solution[seq_len(n)]; r <- sol$solution[n + 1L]
-  # Ax = B holds up to the tolerance of the solver only, an error that an ill-scaled row
-  # of G amplifies in G x - H: with f2 = 0 and f1 + 1e8 f2 >= 0.05, an error of 4.5e-9
-  # on f2 = 0 becomes 0.45 on the margin. Beyond rounding errors (the threshold scales
-  # with the sizes of A, B and x), x is projected onto {Ax = B} by the least-squares
+  # Validation of the point. x = x0 + Z z satisfies Ax = B up to the rounding errors of
+  # x0 and Z only, but a large z, or an ill-scaled row of G, could still turn them into
+  # a visible error on the margin (with f2 = 0 and f1 + 1e8 f2 >= 0.05, an error of
+  # 4.5e-9 on f2 = 0 becomes 0.45). Beyond rounding errors (the threshold scales with the
+  # sizes of A, B and x), x is therefore projected onto {Ax = B} by the least-squares
   # correction ginv(A) (A x - B), and the radius computed again at the projected point,
   # as the smallest normalised margin. The point is then interior and close to a
   # Chebyshev center, which is all that the callers need.

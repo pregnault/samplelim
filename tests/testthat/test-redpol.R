@@ -197,11 +197,22 @@ test_that("lim.redpol keeps the whole polytope on a row with coefficients of ver
   red <- suppressWarnings(lim.redpol(lim))
   r <- suppressWarnings(pol.ranges(G = red$G, H = red$H))
   expect_equal(sort(unname(red$x0[1] + red$Z[1, 1] * r[1, 1:2])), c(0.05, 1), tolerance = 1e-8)
-  # The sample is drawn after the reduction alone (exfoliate = FALSE, round = FALSE),
-  # the step this test is about. With the default path, the exfoliation first removes
-  # f1 >= 0 (implied by f1 + 1e8 f2 >= 0.05 on f2 = 0), and the Chebyshev linear program
-  # of pol.center() in the reduction then fails on the ill-scaled row (GLPK reports the
-  # program unbounded): a limitation of pol.center(), not of rlim().
+  # The default path (exfoliate, reduce, round): the exfoliation first removes f1 >= 0
+  # (implied by f1 + 1e8 f2 >= 0.05 on f2 = 0), and the reduction then computes the
+  # Chebyshev center of [0.05, 1] described by -f1 >= -1 and f1 + 1e8 f2 >= 0.05 only.
+  # It used to fail there (GLPK reported the program in x unbounded); in the
+  # coordinates of {Ax = B}, the center is 0.525, of radius 0.475.
+  exf <- lim.exfoliate(lim)
+  expect_equal(lim.trace(exf)$G$status, c("redundant", "kept", "kept"))
+  red2 <- lim.redpol(exf)
+  expect_equal(as.numeric(red2$x0), c(0.525, 0), tolerance = 1e-12)
+  samp <- rlim(lim, nsamp = 300, seed = 1, type = "BiW")
+  expect_equal(max(abs(samp[, 2])), 0)
+  expect_lt(min(samp[, 1]), 0.3)
+  expect_gt(max(samp[, 1]), 0.75)
+  expect_gte(min(samp[, 1]), 0.05 - 1e-12)
+  expect_lte(max(samp[, 1]), 1 + 1e-12)
+  # The reduction alone, as before, still samples the same segment
   samp <- suppressWarnings(rlim(lim, nsamp = 300, seed = 1, type = "BiW",
                                 exfoliate = FALSE, round = FALSE))
   expect_lt(min(samp[, 1]), 0.3)

@@ -101,6 +101,14 @@ test_that("pol.center satisfies Ax = B on a row with coefficients of very differ
   expect_lt(abs(ch$center[2]), 1e-15)
   expect_gt(ch$radius, 0.4)
   expect_gt(min(G %*% ch$center - H), 0.4)
+  # Without f1 >= 0, implied on f2 = 0 (as the exfoliation leaves it), the segment is
+  # bounded below by the ill-scaled row alone. The program is solved in the coordinates
+  # of {Ax = B}, where that row is f1 >= 0.05: the center (0.525, 0), of radius 0.475.
+  ch <- pol.center(A = A, B = B, G = G[-1, ], H = H[-1], type = "chebyshev")
+  expect_equal(ch$center, c(0.525, 0), tolerance = 1e-12)
+  expect_equal(ch$radius, 0.475, tolerance = 1e-12)
+  expect_equal(pol.center(A = A, B = B, G = G[-1, ], H = H[-1]), c(0.525, 0),
+               tolerance = 1e-8)
 })
 
 # Tests on the behaviour of the lim.center function ----
