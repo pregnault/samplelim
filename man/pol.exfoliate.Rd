@@ -124,3 +124,7 @@ J. Telgen,
 constraints},
 Management Science \strong{29(10)}, 1209-1222 (1983).
 }
+\seealso{
+\code{\link{lim.exfoliate}()}, which applies this function to a \code{lim}
+  object at any stage of the pre-processing, and records the result.
+}

@@ -99,6 +99,8 @@
 #' The list has the attribute \code{implicit_rows}, an integer vector: the indices, in
 #' the input \code{G}, of the rows appended to \code{A}, in the order of the appended
 #' rows of \code{A}.
+#' @seealso \code{\link{lim.exfoliate}()}, which applies this function to a \code{lim}
+#'   object at any stage of the pre-processing, and records the result.
 #' @importFrom MASS Null
 #' @export
 #'
