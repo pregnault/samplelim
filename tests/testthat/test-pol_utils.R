@@ -76,6 +76,17 @@ test_that(".pol_affine accepts dependent equalities and refuses incompatible one
   expect_equal(ncol(aff$Z), 0L)
 })
 
+test_that(".pol_affine gives a point of {Ax = B} whatever the scales of the rows", {
+  # x1 = 1 and x2 = 1/2, with coefficients 1e-4 and 1e4: ginv() would drop the first
+  # row (x0 = (0, 1/2, 0)) and the residual 1e-4 then wrongly refused the system
+  A <- rbind(c(1e-4, 0, 0), c(0, 1e4, 0)); B <- c(1e-4, 0.5e4)
+  aff <- .pol_affine(A, B, 3)
+  expect_equal(aff$x0, c(1, 0.5, 0))
+  expect_equal(abs(as.numeric(aff$Z)), c(0, 0, 1))
+  # the same rows with a contradicting third one are still refused
+  expect_error(.pol_affine(rbind(A, c(1, 0, 0)), c(B, 2), 3), "no solution")
+})
+
 test_that(".pol_affine reads an all-zero A as R^n, or as no solution", {
   # "0 = 0" constrains nothing: R^3, not a line (MASS::Null would give one column)
   aff <- .pol_affine(rbind(c(0, 0, 0)), 0, 3)

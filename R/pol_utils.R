@@ -71,35 +71,82 @@ NULL
 # x = x0 + Z z, z in R^k, k the dimension of the kernel of A.
 #
 # Why these choices:
-# - x0 is the solution of least Euclidean norm, ginv(A) %*% B. The pseudo-inverse is used
-#   rather than solve() because A may have dependent rows (an equality declared twice,
-#   or implied by the others) and need not be square;
-# - when Ax = B has no solution, ginv() still returns the least-squares point, so the
-#   residual is checked: an incompatible system is an error, not a silent projection.
-#   The threshold is relative to the size of B, since B carries the units of the model;
+# - both x0 and Z come from a single QR decomposition of t(A), with the limited pivoting
+#   of R (LINPACK dqrdc2, the default of qr()). Its rank test is relative to the norm of
+#   each row of A, so that the dimension of {Ax = B} does not depend on the scale of the
+#   rows: an equality written in grams next to one written in tonnes is still an
+#   equality. A may have dependent rows (an equality declared twice, or implied by the
+#   others) and need not be square;
+# - x0 is the solution of least Euclidean norm, computed from that decomposition by
+#   .pol_qr_solve(). It is not ginv(A) %*% B: the pseudo-inverse cuts the singular
+#   values below sqrt(.Machine$double.eps) times the largest one, so that with rows of
+#   very different scales (1e-4 and 1e4) it silently ignores the small one, and returns
+#   a point that is not on {Ax = B}. The residual of that point could even pass the
+#   check below, and every later test against {Ax = B} (an inequality found constant
+#   and tight there, for instance) would then be made at a wrong point;
+# - when Ax = B has no solution, the point computed from the independent rows does not
+#   satisfy the others, so the residual of every row is checked (.pol_eq_bad()): an
+#   incompatible system is an error, not a silent projection. The threshold of each
+#   row is relative to the size of its own terms, since B carries the units of the
+#   model;
 # - the columns of Z are an orthonormal basis of the kernel of A. Orthonormality makes
 #   distances in z the distances in x within {Ax = B}, so that the tolerances of the
-#   pre-processing keep their meaning after the change of coordinates. Z is taken from
-#   the QR decomposition of t(A), as MASS::Null does: the first r columns of the
-#   complete Q (r the rank of A) span the rows of A, the n - r others their orthogonal
-#   complement, which is the kernel of A;
+#   pre-processing keep their meaning after the change of coordinates. As MASS::Null
+#   does, Z is made of the columns of the complete Q beyond the first r (r the rank of
+#   A): the first r span the rows of A, the n - r others their orthogonal complement,
+#   which is the kernel of A;
 # - MASS::Null itself is not used here because of its rank-0 branch: when every row of
 #   A is zero (an equality "0 = 0", left by a model whose coefficients all cancel), it
 #   returns ncol(t(A)) = nrow(A) columns instead of the n columns of R^n, so that for
 #   a single row {Ax = B} came out as a line of R^n and the dimension was silently
 #   wrong. Dropping the first r columns gives all n columns when r = 0;
 # - without equality constraints, {Ax = B} is R^n itself: x0 = 0 and Z = identity.
-#   The same holds when A is entirely zero and B = 0 (ginv of a zero matrix is zero,
-#   so x0 = 0); with B != 0, the residual check above refuses it.
+#   The same holds when A is entirely zero and B = 0 (rank 0, so x0 = 0); with B != 0,
+#   the residual check above refuses it.
 # When A has full column rank, Z has no column: {Ax = B} is a single point.
 .pol_affine <- function(A, B, n) {
   if (length(A) == 0L) return(list(x0 = numeric(n), Z = diag(n)))
-  x0 <- as.numeric(ginv(A) %*% B)
-  if (max(abs(A %*% x0 - B)) > sqrt(.Machine$double.eps) * max(1, abs(B)))
-    stop("The equality constraints Ax = B have no solution.")
   qrA <- qr(t(A))
+  x0 <- .pol_qr_solve(qrA, B, n)
+  if (length(.pol_eq_bad(A, B, x0, seq_len(nrow(A)))))
+    stop("The equality constraints Ax = B have no solution.")
   Z <- qr.Q(qrA, complete = TRUE)[, setdiff(seq_len(n), seq_len(qrA$rank)), drop = FALSE]
   list(x0 = x0, Z = Z)
+}
+
+
+# Least-norm solution of the independent rows of Ax = B, from qrA = qr(t(A)).
+#
+# Why this way: with the limited pivoting of qr(), the first r = rank entries of the
+# pivot are the independent rows k of A, and t(A_k) = Q1 R1, Q1 the first r columns of
+# Q, R1 the leading r x r block of R. A_k x = B_k then reads R1' (Q1' x) = B_k, so that
+# x0 = Q1 R1'^{-1} B_k solves it, and lies in the span of the rows of A: it is the
+# solution of least norm, of the whole system when it is compatible. R1 is triangular,
+# so a back substitution is enough. Unlike ginv(), no row is dropped for being small
+# relatively to the others: only the rank test of qr(), relative to each row, decides.
+# Returns 0 in R^n when the rank is 0 (every row of A is zero).
+.pol_qr_solve <- function(qrA, B, n) {
+  r <- qrA$rank
+  if (r == 0L) return(numeric(n))
+  as.numeric(qr.Q(qrA)[, seq_len(r), drop = FALSE] %*%
+               backsolve(qr.R(qrA)[seq_len(r), seq_len(r), drop = FALSE],
+                         B[qrA$pivot[seq_len(r)]], transpose = TRUE))
+}
+
+
+# Rows among `rows` of Ax = B that do not hold at x0, up to rounding errors.
+#
+# Why this threshold: the residual a_i x0 - B_i of a row that holds is a rounding error
+# on the terms B_i and a_i x0, whose size is at most |B_i| or |a_i| |x0|. The threshold
+# is sqrt(.Machine$double.eps) times the largest of them (and of 1, for rows whose
+# terms are all close to 0). It is taken row by row, so that a row with small
+# coefficients is judged on its own scale, not on that of the largest B.
+.pol_eq_bad <- function(A, B, x0, rows) {
+  if (!length(rows)) return(integer(0))
+  Ar <- A[rows, , drop = FALSE]
+  res <- abs(as.numeric(Ar %*% x0) - B[rows])
+  scale <- pmax(1, abs(B[rows]), sqrt(rowSums(Ar^2)) * sqrt(sum(x0^2)))
+  rows[res > sqrt(.Machine$double.eps) * scale]
 }
 
 
