@@ -31,7 +31,8 @@ Suggests:
     coda,
     GGally,
     limSolve,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    withr
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Config/roxygen2/version: 8.1.0
