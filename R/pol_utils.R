@@ -67,6 +67,23 @@ NULL
 }
 
 
+# Rounding works on a polytope {x : Gx >= H} of full dimension: the Dikin ellipsoid of a
+# polytope that lies in {Ax = B} is flat, and its matrix M (see pol.round()) is singular
+# in the directions orthogonal to {Ax = B}, so M^(-1/2) does not exist. A list still
+# carrying equality constraints is therefore refused, rather than its equalities
+# silently ignored (which would round, and later sample, a larger polytope than the
+# model). The reduction moves to the coordinates of {Ax = B} and removes A, hence the
+# message. Since lim.exfoliate() may append implicit equalities to a reduced object,
+# the check reads the current A, whatever the steps applied before.
+.lim_check_reduced <- function(lim) {
+  if (!is.list(lim) || is.null(lim$G) || is.null(lim$H))
+    stop("`lim` must be a list with components G and H.", call. = FALSE)
+  if (length(lim$A) > 0L)
+    stop("Equality constraints found in `lim$A`: apply lim.redpol() first.", call. = FALSE)
+  invisible(TRUE)
+}
+
+
 # Orthonormal coordinates of the affine space {Ax = B} of R^n: every solution reads
 # x = x0 + Z z, z in R^k, k the dimension of the kernel of A.
 #
