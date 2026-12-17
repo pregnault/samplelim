@@ -43,6 +43,8 @@ Both the MiW and the BiW algorithms use a parameter called "jump length" (`jmp`)
 
 This is an important parameter: if its value is too small, exploration of the polytope will not be efficient and would require a very large number of points . Conversely, if the jump is too big the sampling process could take time because the trajectory of the chain may reach borders of the polytope and hence many reflections will need to be computed. 
 
+The jump is applied in the coordinates of the polytope actually sampled, that is after the [pre-processing](#preprocessing) done by `rlim()`: by default, in the coordinates of the rounded polytope, not in those of the flows.
+
 The precise definition of the jump differs between the two algorithms:
 
   * For the MiW, direction and length are obtained as the direction and norm of a vector $v$, where $v$ is s drawn from a centered non correlated Gaussian vector $V = (V_1,...,V_n)$ with Var $V_i = \sigma_i^2$. The vector $\sigma^2=(\sigma_1^2,...,\sigma_n^2)$ is called the **jump length**.
@@ -278,6 +280,37 @@ coda::effectiveSize(sample)
 
 Users can choose the sampling method, the size of the sample and the values of parameters such as the jump length.
 
+### Pre-processing of the polytope {#preprocessing}
+
+Before sampling, `rlim()` pre-processes the polytope, so that the walks sample a polytope of full dimension, without useless constraints and close to isotropic. By default, it applies three steps, in this order:
+
+  * **exfoliate** (`lim.exfoliate()`): the implicit equalities (inequalities that hold as equalities on the whole polytope) are moved to the equality constraints, and the redundant equality and inequality constraints are removed;
+  * **reduce** (`lim.redpol()`): the polytope is written in the coordinates of the affine space $\{Ax = B\}$ (see the [reduced polytope](#reduced_polytope));
+  * **round** (`lim.round()`): an affine change of coordinates maps the Dikin ellipsoid at the analytic center of the polytope onto the unit ball, so that the polytope is close to isotropic and the walks mix faster.
+
+Each step can be switched off with the arguments `exfoliate`, `reduce` and `round` of `rlim()`, all `TRUE` by default. The reduction cannot be skipped when equality constraints remain, and `reduce = FALSE` is then an error. The steps do not change the polytope, only its description and its coordinates: the sample is always returned in the coordinates of the flows. They do change the draws obtained with a given seed.
+
+```{r preprocess_ex1, eval = FALSE}
+# Default pre-processing: exfoliate, reduce, round
+sample_default <- rlim(model, nsamp = 1000)
+# Without rounding
+sample_not_rounded <- rlim(model, nsamp = 1000, round = FALSE)
+```
+
+`rlim()` does not return the pre-processed polytope. To know which constraints were removed, and why, apply the steps by hand and read their record with `lim.trace()`. `rlim()` does not apply again a step already applied, so that another order can be forced in the same way (for instance, reduce before exfoliating).
+
+```{r preprocess_ex2}
+# Apply the first step by hand, and read its record
+model_exfoliated <- lim.exfoliate(model)
+record <- lim.trace(model_exfoliated)
+# Steps applied, in order
+record$steps
+# What became of each inequality of the model
+table(record$G$status)
+# rlim() then only applies the reduction and the rounding
+sample_pre <- rlim(model_exfoliated, nsamp = 1000)
+```
+
 ### Choosing the sample size and sampling method
 
 By default, `rlim()` samples 3000 points using the Mirror Walk algorithm.
@@ -305,21 +338,23 @@ mirror_sample <- rlim(model)
 
 ### Adjusting the value of the jump
 
-The choice of the jump is of real importance even if finding an optimal value is a difficult task. By default, `{samplelim}` uses an "adaptative jump" defined as one tenth of each range of the [reduced polytope](#reduced_polytope).
+The choice of the jump is of real importance even if finding an optimal value is a difficult task. By default, `{samplelim}` uses an "adaptative jump" defined as one tenth of each range of the pre-processed polytope: the [reduced polytope](#reduced_polytope), exfoliated before and rounded after (see `?rlim`, section *Pre-processing*).
 
 ```{r jump_ex1}
 # Sampling with default jump (adaptative jump)
 default_jump_sample <- rlim(model, nsamp = 1000, type="MiW")
 
 # Get the value of the adaptative jump
-# Reduce the polytope
-model_reduced <- lim.redpol(model)
-# Obtain the ranges of the reduced polytope and divide them by 10
+# Pre-process the polytope as rlim() does by default: exfoliate, reduce, round
+model_reduced <- lim.round(lim.redpol(lim.exfoliate(model)))
+# Obtain the ranges of the pre-processed polytope and divide them by 10
 ada_jump <- pol.ranges(G=model_reduced$G,H=model_reduced$H)[,3]/10
 ada_jump
 ```
 
 Custom jump may be used, any positive value $\sigma²$ for the BiW, and any vector value $\sigma^2=(\sigma_1 ²,...,\sigma_n²)$ for the MiW. Note that the length $n$ of the vector is the dimension of the reduced polytope. Usually the default choice is quite good, custom jumps are to be avoided without valid arguments.
+
+A custom jump is applied in the coordinates of the pre-processed polytope. By default this polytope is rounded: its Dikin ellipsoid at the analytic center is the unit ball, so that the jump is measured in units of that ellipsoid, not in units of the flows. To give the jump in the coordinates of the reduced polytope instead, whose lengths are those of the flows (as in the versions of `{samplelim}` without rounding), set `round = FALSE`.
 
 ```{r jump_ex2}
 # Billiard Walk
@@ -329,14 +364,19 @@ sigma2 <- 1
 sample_biw <- rlim(model, nsamp = 1000, type = "BiW", jmp=sigma2)
 
 # Mirror Walk
-# Get the dimension of the reduced polytope
-n=dim(lim.redpol(model)$G)[2]
+# Get the dimension of the pre-processed polytope (that of the reduced polytope)
+n=dim(model_reduced$G)[2]
 n
 
 # Create a vector of length n with sigma_i^2 = 4
 sigma2_vec= rep(4,n)
 # Sample with chosen jump vector
 sample_miw <- rlim(model, nsamp = 1000, type = "MiW", jmp=sigma2_vec)
+
+# The same jump vector, applied in the coordinates of the reduced polytope,
+# that is without rounding
+sample_miw_not_rounded <- rlim(model, nsamp = 1000, type = "MiW", jmp=sigma2_vec,
+                               round = FALSE)
 ```
 
 ## Create reproducible examples
@@ -398,20 +438,20 @@ reduced$G
 reduced$H
 ```
 
-The reduced polytope can now be sampled. The obtained sample leads to a sample of the full polytope by using `red2full()` in which the Chebyshev center $x_0$ and the matrix $Z$ have to be given.
-
-```{r red2full_example}
-# Sampling the reduced polytope
-sample_reduced <- rlim(reduced)
-head(sample_reduced)
-# Turn sampled points of the reduced polytope into sampled points of the full polytope
-sample_full <- red2full(sample_reduced, reduced$x0, reduced$Z)
-```
-
-Conversely, note that a sample of the full polytope can also be turned into a sample of the reduced polytope with `full2red()`.
+The reduced polytope can now be sampled. `rlim()` samples it in the reduced coordinates $y$, then returns the points of the full polytope, $x = x_0 + Z y$ (with `round = FALSE`, it does not round the reduced polytope first, so that $x_0$ and $Z$ stay those of `reduced`). A sample of the full polytope is turned into the sample of the corresponding points of the reduced polytope with `full2red()`, in which the Chebyshev center $x_0$ and the matrix $Z$ have to be given.
 
 ```{r full2red_example}
-sample_reduced2 <- full2red(sample_full, reduced$x0, reduced$Z)
+# Sampling the reduced polytope: rlim() returns points of the full polytope
+sample_full <- rlim(reduced, round = FALSE)
+# Turn them into the sampled points of the reduced polytope
+sample_reduced <- full2red(sample_full, reduced$x0, reduced$Z)
+head(sample_reduced)
+```
+
+Conversely, a sample of the reduced polytope leads to a sample of the full polytope by using `red2full()`.
+
+```{r red2full_example}
+sample_full2 <- red2full(sample_reduced, reduced$x0, reduced$Z)
 ```
 
 ## Performance comparison between limSolve and samplelim
