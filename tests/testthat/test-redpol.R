@@ -159,3 +159,19 @@ test_that("a zero matrix A constrains nothing", {
   rect$B <- 1
   expect_error(lim.exfoliate(rect), "no solution")
 })
+
+test_that("the scale of a row of G does not change the reduced polytope", {
+  # x1 + 0.01 x2 >= 0.5 in the unit square, the row being multiplied by 1e-6
+  lim <- list(A = matrix(c(0, 0, 1), 1), B = 0,
+              G = rbind(diag(3), -diag(3), 1e-6 * c(1, 0.01, 0)),
+              H = c(0, 0, -1, -1, -1, -1, 0.5e-6))
+  red <- lim.redpol(lim)
+  expect_equal(sum(red$G[7, ] != 0), 2)
+  x <- rlim(lim, nsamp = 500, seed = 1, type = "BiW")
+  expect_gt(min(x[, 1] + 0.01 * x[, 2]), 0.5 - 1e-6)
+  # an inequality constant on {Ax = B}, with large values: 0 >= 0 up to rounding errors
+  a <- c(3, 7, 9, 11)
+  big <- list(A = matrix(a, 1), B = 123457, G = rbind(7919 * a, diag(4)),
+              H = c(7919 * 123457, 0, 0, 0, 0))
+  expect_identical(lim.redpol(big, test = FALSE)$H[1], 0)
+})

@@ -75,9 +75,13 @@ lim.redpol <-function(lim,test=TRUE){
   ## projection of G and H onto reduced space
   g <- G%*%Z
   h <- H-G%*%x0                                            
-  g[abs(g)<tol] <- 0
-  h[abs(h)<tol] <- 0
   h<-as.numeric(h)
+  ## rounding errors: the threshold follows the norm s of a small row, whose coefficients
+  ## count; a row constant on {Ax = B} is compared with H as in pol.exfoliate()
+  s <- sqrt(rowSums(G^2))
+  g[abs(g) < tol * pmin(1, s)] <- 0
+  const <- rowSums(g != 0) == 0
+  h[abs(h) < tol * ifelse(const, pmax(1, abs(H), s * sqrt(sum(x0^2))), pmin(1, s))] <- 0
   
   return(list("G"=g,"H"=h,"x0"=x0,"Z"=Z))
   
