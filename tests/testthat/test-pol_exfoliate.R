@@ -105,7 +105,7 @@ test_that("lim.exfoliate keeps the other components of a reduced polytope", {
   red <- lim.redpol(df2lim(DF))
   out <- lim.exfoliate(red)
   expect_equal(nrow(out$G), 44)
-  expect_named(out, c(names(red), "status"), ignore.order = TRUE)
+  expect_named(out, names(red))
   expect_identical(out$x0, red$x0)
   expect_identical(out$Z, red$Z)
 })
@@ -255,4 +255,60 @@ test_that("an equality with coefficients of very different sizes is not refused"
   x <- rlim(lim, nsamp = 200, seed = 1, type = "BiW")
   expect_lt(max(abs(x[, 1] - 0.25)), 1e-6)
   expect_gt(sd(x[, 2]), 0.1)
+})
+
+test_that("nearly parallel constraints are seen as they are, or refused", {
+  # x1 + x2 + x3 = 1 and x1 = x2, the latter hidden in the sum of the two: x1 - x2 >= 0
+  # holds as an equality, in spite of rounding errors 1e5 times larger
+  lim <- list(A = rbind(1, 1 + 2^-17 * c(1, -1, 0)), B = c(1, 1),
+              G = rbind(diag(3), c(1, -1, 0)), H = numeric(4))
+  expect_identical(lim.exfoliate(lim)$status$G[4], "implicit")
+  expect_identical(as.numeric(lim.redpol(lim)$G[4, ]), 0)
+  # with many unknowns, the rounding errors grow: x1 + ... + xn <= 1 on x1 + ... + xn = 1
+  for (n in c(60, 300))
+    expect_gt(pol.center(A = matrix(1, 1, n), B = 1, G = rbind(diag(n), -1),
+                         H = c(numeric(n), -1), type = "chebyshev")$radius, 0)
+  # x1 + x2 + x3 + x4 = 1 and x1 = x2, hidden twice: the well written one is taken first
+  p <- 1 + 2^-20 * c(1, -1, 0, 0); u <- c(1, -1, 0, 0)
+  lim <- list(A = matrix(1, 1, 4), B = 1, G = rbind(p, -p, u, -u, diag(4)),
+              H = c(1, -1, numeric(6)))
+  expect_identical(lim.exfoliate(lim)$status$G[1:4], rep("implicit", 4))
+  # x1 = 0 and x2 = 0, written with 1e-8: x2 was left free
+  lim <- list(A = rbind(c(1, 0, 0), c(1, 1e-8, 0)), B = c(0, 0),
+              G = rbind(diag(3), -diag(3)), H = rep(-1, 6))
+  for (f in list(lim.exfoliate, lim.redpol, lim.center, rlim))
+    expect_error(f(lim), "nearly dependent")
+  lim$A[2, ] <- c(1, 1e-3, 0)
+  expect_lt(max(abs(rlim(lim, nsamp = 100, seed = 1)[, 1:2])), 1e-8)
+  # x1 + 1e-10 x2 >= 0 on x1 = 0: x2 >= 0, up to large rounding errors
+  lim <- list(A = matrix(c(1, 0, 0), 1), B = 0,
+              G = rbind(diag(3), -diag(3), c(1, 1e-10, 0)), H = c(rep(-1, 6), 0))
+  expect_error(lim.exfoliate(lim), "nearly constant")
+  lim$G[7, 2] <- 1e-6
+  for (e in c(TRUE, FALSE)) for (o in c(TRUE, FALSE))
+    expect_gt(min(rlim(lim, nsamp = 200, seed = 1, type = "BiW", exfoliate = e, round = o)[, 2]), 0)
+})
+
+test_that("a row constant on the polytope is not refused because of rounding errors", {
+  # the first rows of A, nearly dependent, are implied by the next three: x1, x2 and x3 given
+  x <- c(0.16, 0.10, 0.54, 0.72, 0.44)
+  A <- rbind(c(26, -51, 0.02, 0, 0), c(0, 0, 0.28, -6.5, -4.7), diag(5)[1:3, ])
+  lim <- list(A = A, B = as.numeric(A %*% x), G = rbind(diag(5), -diag(5)),
+              H = c(numeric(5), rep(-1, 5)))
+  expect_equal(lim.redpol(lim, test = FALSE)$x0[1:3], x[1:3])
+  # x1 = 0.8 and x2 = 0.78 hidden in three inequalities; on x1 = 0.8 alone, the third one is
+  # nearly constant
+  x <- c(0.8, 0.78, 0.25, 0.94, 0.5, 0.5)
+  A <- rbind(c(0, 0, 10, -0.01, 0, 0), c(0, 0, 100, 0, 0, 0), c(0, 100, 0, 0, -0.01, 0))
+  G <- rbind(c(1, 0, 0, 0, 0, 0), c(0, 10, 0, 0, 0, 0), c(-100, -0.1, 0, 0, 0, 0),
+             c(0, 0, 0, 0, 0, 1), c(0, 0, 0, 0, 0, -1))
+  exf <- pol.exfoliate(A = A, B = as.numeric(A %*% x), G = G,
+                       H = c(as.numeric(G[1:3, ] %*% x), 0, -1))
+  expect_identical(exf$implicit, rep(c(TRUE, FALSE), c(3, 2)))
+  # x1, x3 and x5 at their lower bounds, 0 <= x2 <= 92699, 0 <= x4 <= 0.1
+  x <- c(0.004, 0.004, 2935)
+  G <- rbind(c(0, -1, 0, 0, 0), c(0, 0, 0, -1, 0), c(0, 1, 0, 1, 0), c(-1, 0, -1, 0, -1),
+             c(0, 0, 0, 0, 1), c(0, 0, 1, 0, 0), c(1, 0, 0, 0, 0), c(-1e5, 0, 0, -1, 0))
+  exf <- pol.exfoliate(G = G, H = c(-92699, -0.1, 7837, -sum(x), rev(x), -1e5 * x[1] - 0.1))
+  expect_identical(which(exf$implicit), 4:7)
 })

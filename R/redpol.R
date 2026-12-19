@@ -68,7 +68,7 @@ lim.redpol <-function(lim,test=TRUE){
   x0 <- pol.center(A = A, B = B, G = G[ineq, , drop = FALSE], H = H[ineq],
                    type = "chebyshev")$center
   
-  Z <- .pol_kernel(A, ncol(G)); Z[abs(Z)<tol] <- 0  #x=x0+Zq ; AZ=0
+  Z <- .pol_kernel(A, ncol(G)); Z[abs(Z) < 1e-14] <- 0  #x=x0+Zq ; AZ=0
   
   k <- ncol(Z)
   
@@ -76,12 +76,13 @@ lim.redpol <-function(lim,test=TRUE){
   g <- G%*%Z
   h <- H-G%*%x0                                            
   h<-as.numeric(h)
-  ## rounding errors: the threshold follows the norm s of a small row, whose coefficients
-  ## count; a row constant on {Ax = B} is compared with H as in pol.exfoliate()
+  ## rounding errors: the threshold follows the norm s of the row; a row constant on
+  ## {Ax = B} is compared with H as in pol.exfoliate()
   s <- sqrt(rowSums(G^2))
-  g[abs(g) < tol * pmin(1, s)] <- 0
-  const <- rowSums(g != 0) == 0
-  h[abs(h) < tol * ifelse(const, pmax(1, abs(H), s * sqrt(sum(x0^2))), pmin(1, s))] <- 0
+  g[abs(g) < 1e-14 * s] <- 0
+  const <- .pol_norms(G, A, Z) == 0
+  g[const, ] <- 0
+  h[const & abs(h) < tol * pmax(s, abs(H), s * sqrt(sum(x0^2)))] <- 0
   
   return(list("G"=g,"H"=h,"x0"=x0,"Z"=Z,"status"=status))
   

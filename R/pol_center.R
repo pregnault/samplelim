@@ -58,8 +58,7 @@ pol.center <- function(A = NULL, B = NULL, G, H, type = c("analytic", "chebyshev
   # {Ax = B}; s_i is the norm of g_i within these directions, zero for an inequality
   # constant on {Ax = B}.
   Z <- .pol_kernel(A, ncol(G))
-  s <- sqrt(rowSums((G %*% Z)^2))
-  s[s <= sqrt(.Machine$double.eps) * sqrt(rowSums(G^2))] <- 0
+  s <- .pol_norms(G, A, Z)
   if (identical(type, "chebyshev")) return(.pol_chebyshev(A, B, G, H, s))
 
   c0 <- if (is.null(x0)) .pol_chebyshev(A, B, G, H, s)$center else as.numeric(x0)

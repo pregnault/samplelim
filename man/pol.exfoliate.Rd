@@ -47,7 +47,8 @@ constraint of the model: a list of two character vectors, \code{G} (\code{"kept"
 components, such as the names and numbers of the declared constraints, are left
 unchanged. The status follows the constraints through the next steps. After changing
 them by hand, set \code{lim$status} to \code{NULL} to start again from the new ones: a
-change in their number is detected, with a warning, but not one row replaced by another.
+change in the number of inequalities is detected, with a warning, but not always in the
+equalities, nor one row replaced by another.
 }
 \description{
 The functions \code{pol.exfoliate()} and \code{lim.exfoliate()} clean the description of
@@ -99,7 +100,11 @@ of the unknowns: a polytope much smaller than 1 in some direction should be resc
 and so should unknowns larger than about 1e5, whose rounding errors exceed \code{tol}.
 Moving a constraint of nonzero gap to \code{A} keeps a slice of \eqn{\mathcal{P}}
 only, and removing a constraint redundant up to \code{tol} may add to
-\eqn{\mathcal{P}} a slice of thickness at most \code{tol}.
+\eqn{\mathcal{P}} a slice of thickness at most \code{tol}. Equalities that are nearly
+dependent, such as \eqn{x_1 = 0} and \eqn{x_1 + 10^{-8} x_2 = 0} (condition number of
+\code{A} above \eqn{10^6}, its rows having norm 1), and inequalities nearly constant on
+\eqn{\{Ax = B\}}, such as \eqn{x_1 + 10^{-10} x_2 \geq 0} on \eqn{x_1 = 0}, are refused
+rather than removed.
 }
 \references{
 J. Telgen,

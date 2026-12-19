@@ -39,12 +39,45 @@
   B <- as.numeric(B)
   if (ncol(A) != ncol(G) || nrow(A) != length(B))
     stop("A, B and G have incompatible dimensions.")
+  .pol_noise(A)                                  # nearly dependent equalities are refused
   list(A = A, B = B)
 }
 
 # Orthonormal basis of the kernel of A in R^n: R^n itself without equality constraints,
 # or with a zero matrix, for which Null() does not return a basis of the whole space.
 .pol_kernel <- function(A, n) if (any(A != 0)) Null(t(A)) else diag(n)
+
+# Largest rounding error in the directions of {Ax = B}, for a row of norm 1: it grows with
+# the number of unknowns and the condition number of the rows of A, of norm 1, from which
+# Null() builds them, the first independent ones. Nearly dependent equalities are refused:
+# the dimension of {Ax = B} would depend on the tolerance.
+.pol_noise <- function(A) {
+  eps <- .Machine$double.eps
+  if (!any(A != 0)) return(10 * eps)                 # A is NULL, or constrains nothing
+  a <- sqrt(rowSums(A^2))
+  A <- A[a > 0, , drop = FALSE] / a[a > 0]
+  d <- svd(A, 0, 0)$d
+  if (min(d[d > 1e3 * eps * d[1]]) < 1e-6 * d[1])
+    stop("Some equality constraints, declared or hidden in the inequalities, are nearly ",
+         "dependent: remove one of them, or replace it by its difference with the others.")
+  d <- svd(A[!.pol_dependent(A), , drop = FALSE], 0, 0)$d
+  max(10, ncol(A)) * eps * max(d) / min(d)
+}
+
+# Norm of each row of G within {Ax = B}, the columns of Z being an orthonormal basis of
+# its directions; zero for a row constant on {Ax = B}. A row is refused in between, where
+# the rounding errors would move its boundary by more than the tolerance of the solver,
+# unless equalities remain to be found (refuse = FALSE).
+.pol_norms <- function(G, A, Z, refuse = TRUE) {
+  s <- sqrt(rowSums((G %*% Z)^2))
+  r <- s / sqrt(rowSums(G^2)); noise <- .pol_noise(A)
+  s[is.na(r) | r <= noise] <- 0                  # NaN for a zero row of G
+  i <- which(s > 0 & r <= 1e6 * noise)
+  if (length(i) && refuse)
+    stop("Row ", i[1], " of G is nearly constant on {Ax = B}, within the tolerances: ",
+         "remove it, or subtract the equalities from it.")
+  s
+}
 
 # Rows of A that are linear combinations of the previous ones.
 .pol_dependent <- function(A) {

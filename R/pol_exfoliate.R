@@ -48,7 +48,11 @@
 #' and so should unknowns larger than about 1e5, whose rounding errors exceed \code{tol}.
 #' Moving a constraint of nonzero gap to \code{A} keeps a slice of \eqn{\mathcal{P}}
 #' only, and removing a constraint redundant up to \code{tol} may add to
-#' \eqn{\mathcal{P}} a slice of thickness at most \code{tol}.
+#' \eqn{\mathcal{P}} a slice of thickness at most \code{tol}. Equalities that are nearly
+#' dependent, such as \eqn{x_1 = 0} and \eqn{x_1 + 10^{-8} x_2 = 0} (condition number of
+#' \code{A} above \eqn{10^6}, its rows having norm 1), and inequalities nearly constant on
+#' \eqn{\{Ax = B\}}, such as \eqn{x_1 + 10^{-10} x_2 \geq 0} on \eqn{x_1 = 0}, are refused
+#' rather than removed.
 #'
 #' @param A A matrix corresponding to \code{A} in the description of the polytope
 #'   \eqn{\mathcal{P}}, or \code{NULL} (the default) if there are no equality constraints.
@@ -78,7 +82,8 @@
 #' components, such as the names and numbers of the declared constraints, are left
 #' unchanged. The status follows the constraints through the next steps. After changing
 #' them by hand, set \code{lim$status} to \code{NULL} to start again from the new ones: a
-#' change in their number is detected, with a warning, but not one row replaced by another.
+#' change in the number of inequalities is detected, with a warning, but not always in the
+#' equalities, nor one row replaced by another.
 #' @importFrom Rglpk Rglpk_solve_LP
 #' @importFrom MASS Null ginv
 #' @export
@@ -104,7 +109,7 @@ pol.exfoliate <- function(A = NULL, B = NULL, G, H, tol = 1e-9) {
 
   # 1. Implicit equalities, one at a time, until the polytope contains a ball of {Ax = B}.
   repeat {
-    rz <- .pol_rows(G, H, aff, live, slack = folds * eps)
+    rz <- .pol_rows(G, H, A, aff, live, slack = folds * eps, refuse = FALSE)
     implicit[rz$tight] <- TRUE; redundant[rz$const & !rz$tight] <- TRUE
     live[rz$const] <- FALSE
     if (!any(live) || ncol(aff$Z) == 0L) break
@@ -126,7 +131,9 @@ pol.exfoliate <- function(A = NULL, B = NULL, G, H, tol = 1e-9) {
       hi <- .pol_lp(rz$G[i, ], rz$G[live, , drop = FALSE], rz$h[live], max = TRUE)
       if (hi$status == "optimal") { top[i] <- hi$optimum; gap[i] <- abs(hi$optimum - rz$h[i]) }
     }
-    i <- which.min(gap)
+    # Of several implicit equalities, the least parallel to those of A comes first.
+    tie <- which(gap <= min(gap) + 1e-9)
+    i <- tie[which.max((rz$sp / sqrt(rowSums(G^2)))[tie])]
     if (gap[i] > 2 * eps)
       stop("No interior point found: the Chebyshev radius of the polytope within {Ax = B} is ",
            signif(rad$optimum, 3), ", at most ", signif(eps, 2), ", and no inequality ",
@@ -149,7 +156,7 @@ pol.exfoliate <- function(A = NULL, B = NULL, G, H, tol = 1e-9) {
   }
 
   # 2. Redundant constraints, tested in turn against those still kept, within {Ax = B}.
-  rz <- .pol_rows(G, H, aff, live, slack = folds * eps)
+  rz <- .pol_rows(G, H, A, aff, live, slack = folds * eps)
   implicit[rz$tight] <- TRUE; redundant[rz$const & !rz$tight] <- TRUE
   live[rz$const] <- FALSE
   failed <- 0L
@@ -213,18 +220,19 @@ lim.exfoliate <- function(lim, tol = 1e-9) {
 # row constant on {Ax = B} (const) holds as an equality (tight) or strictly, or the
 # polytope is empty; `slack` is the distance by which the appended implicit equalities
 # may have moved {Ax = B}.
-.pol_rows <- function(G, H, aff, live, slack = 0) {
-  Gz <- G %*% aff$Z
-  hz <- H - as.numeric(G %*% aff$x0)
-  sp <- sqrt(rowSums(Gz^2))
+.pol_rows <- function(G, H, A, aff, live, slack = 0, refuse = TRUE) {
   s <- sqrt(rowSums(G^2))
-  const <- live & sp <= 1e3 * .Machine$double.eps * s
-  margin <- sqrt(.Machine$double.eps) * pmax(1, abs(H), s * sqrt(sum(aff$x0^2))) + slack * s
+  Gz <- G %*% aff$Z
+  Gz[abs(Gz) <= .pol_noise(A) * s] <- 0          # rounding errors, not coefficients
+  hz <- H - as.numeric(G %*% aff$x0)
+  sp <- .pol_norms(G, A, aff$Z, refuse)
+  const <- live & sp == 0
+  margin <- sqrt(.Machine$double.eps) * pmax(s, abs(H), s * sqrt(sum(aff$x0^2))) + slack * s
   if (any(hz[const] > margin[const]))
     stop("The polytope is empty, or too small for the tolerances: an inequality constant ",
          "on {Ax = B} does not hold (rescale it?).")
   tight <- const & hz >= -margin
-  sp[const | sp == 0] <- 1
+  sp[sp == 0] <- 1
   list(G = Gz / sp, h = hz / sp, sp = sp, const = const, tight = tight)
 }
 

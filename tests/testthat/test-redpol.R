@@ -129,6 +129,25 @@ test_that("lim.redpol keeps the whole polytope on a row with coefficients of ver
   expect_gte(min(samp[, 1]), 0.05 - 1e-12)
 })
 
+test_that("lim.redpol keeps the small coefficients of the model", {
+  # x1 = x2 = 0 and x3 = 1e-3 x4, nearly dependent enough for large rounding errors
+  lim <- list(A = rbind(c(1, 0, 0, 0), c(1, 1e-5, 0, 0), c(0, 0, 1, -1e-3)), B = numeric(3),
+              G = rbind(diag(4), -diag(4)), H = c(numeric(4), -1, -1, -1, -100))
+  red <- lim.redpol(lim)
+  expect_lt(max(abs(lim$A %*% red$Z)), 1e-14)
+  x <- rlim(lim, nsamp = 500, seed = 1, type = "BiW")
+  expect_lt(max(abs(x[, 3] - 1e-3 * x[, 4])), 1e-10)
+  # x2 = 1e-8 x3, with 0 <= x3 <= 1e5
+  lim <- list(A = matrix(c(0, 1, -1e-8), 1), B = 0, G = rbind(diag(3), -diag(3)),
+              H = c(0, 0, 0, -1, -1, -1e5))
+  expect_lt(max(abs(lim$A %*% lim.redpol(lim)$Z)), 1e-15)
+  # an empty polytope written with small rows: 1e-6 x1 >= 1e-9 on x1 = 0
+  lim <- list(A = matrix(c(1, 0, 0), 1), B = 0, G = rbind(diag(3), -diag(3), c(1e-6, 0, 0)),
+              H = c(rep(-1, 6), 1e-9))
+  expect_error(lim.exfoliate(lim), "empty")
+  expect_error(lim.redpol(lim), "empty")
+})
+
 # Tests on the behaviour of the red2full function ----
 
 test_that("red2full returns expected values and is reversible",{
