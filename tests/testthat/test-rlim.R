@@ -246,3 +246,11 @@ test_that("a flat or unbounded polytope is refused rather than badly sampled", {
   expect_lt(max(abs(x[, 1] - x[, 2])), 1e-8)
   expect_error(suppressWarnings(rlim(strip, nsamp = 10, round = FALSE)), "No default jump")
 })
+
+test_that("a starting point is accepted on an elongated polytope", {
+  # x1 + x2 + x3 = 1e6, 0 <= x1 <= 1
+  lim <- list(A = matrix(1, 1, 3), B = 1e6, G = rbind(diag(3), c(-1, 0, 0)), H = c(0, 0, 0, -1))
+  p <- c(0.5, 4e5, 6e5 - 0.5)
+  x <- rlim(lim, nsamp = 1, seed = 1, starting_point = p, jmp = c(1e-9, 1e-9))
+  expect_lt(max(abs(x - p)), 0.01)
+})

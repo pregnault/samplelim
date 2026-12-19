@@ -53,6 +53,15 @@ test_that("pol.round gives a polytope of size 1 whatever the size of the polytop
   }
 })
 
+test_that("pol.round rounds a very elongated box", {
+  # half-widths 1e4, 1 and 1e-4, along axes that are not those of the unknowns
+  w <- c(1e4, 1, 1e-4); Q <- qr.Q(qr(matrix(c(1, 2, 3, 0, 1, 4, 5, 6, 0), 3)))
+  rnd <- pol.round(G = rbind(Q, -Q), H = c(-w, -w))
+  expect_equal(crossprod(rnd$G), diag(3), tolerance = 1e-6)
+  lim <- list(G = rbind(diag(2), -diag(2)), H = c(0, 0, -1e6, -1e-4))
+  expect_gt(max(rlim(lim, nsamp = 500, seed = 1, type = "BiW")[, 1]), 9e5)
+})
+
 test_that("pol.round rejects malformed input", {
   sl <- .sliver()
   expect_error(pol.round(sl$G, sl$H[-1]), "incompatible")

@@ -123,10 +123,11 @@ test_that("lim.redpol keeps the whole polytope on a row with coefficients of ver
   red <- suppressWarnings(lim.redpol(lim))
   r <- suppressWarnings(pol.ranges(G = red$G, H = red$H))
   expect_equal(sort(unname(red$x0[1] + red$Z[1, 1] * r[1, 1:2])), c(0.05, 1), tolerance = 1e-8)
-  # without exfoliation: exfoliated first, this polytope is refused by pol.center()
-  samp <- suppressWarnings(rlim(lim, nsamp = 300, seed = 1, type = "BiW", exfoliate = FALSE))
-  expect_lt(min(samp[, 1]), 0.3)
-  expect_gte(min(samp[, 1]), 0.05 - 1e-12)
+  for (e in c(TRUE, FALSE)) {
+    samp <- suppressWarnings(rlim(lim, nsamp = 300, seed = 1, type = "BiW", exfoliate = e))
+    expect_lt(min(samp[, 1]), 0.3)
+    expect_gte(min(samp[, 1]), 0.05 - 1e-12)
+  }
 })
 
 test_that("lim.redpol keeps the small coefficients of the model", {

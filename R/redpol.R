@@ -106,7 +106,7 @@ red2full<- function(sample,x0,Z){
 #' @export
 
 full2red<- function(sample,x0,Z){
-  res<-solve(t(Z)%*%Z)%*%t(Z)%*%(t(sample)-x0)
+  res<-qr.solve(Z, t(sample)-x0, tol = 1e-14)
   return(t(res))
 
 }

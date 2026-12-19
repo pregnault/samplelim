@@ -7,11 +7,7 @@
 #'
 #' The Chebyshev center is the center of the largest ball inscribed in \eqn{\mathcal{P}},
 #' the ball being taken in the affine space \eqn{\{Ax = B\}}. It is computed by one linear
-#' program, and need not be unique. The solver satisfies \eqn{Ax = B} up to its own
-#' tolerance only, an error that a row of \code{G} with coefficients of very different
-#' sizes amplifies: beyond rounding errors, the point is projected onto \eqn{\{Ax = B\}},
-#' and its radius computed again. It is then an interior point of \eqn{\mathcal{P}}, close
-#' to a Chebyshev center.
+#' program in the coordinates of \eqn{\{Ax = B\}}, and need not be unique.
 #'
 #' The analytic center maximises the product of the margins
 #' \eqn{\langle g_i, x \rangle - H_i}, \eqn{g_i} being the \eqn{i}-th row of \code{G}. It
@@ -40,8 +36,7 @@
 #' \item \code{center}, a numeric vector of length \eqn{n};
 #' \item \code{radius}, the radius of the inscribed ball.
 #' }
-#' @importFrom Rglpk Rglpk_solve_LP
-#' @importFrom MASS Null ginv
+#' @importFrom MASS Null
 #' @export
 #'
 #' @rdname pol.center
@@ -53,16 +48,17 @@ pol.center <- function(A = NULL, B = NULL, G, H, type = c("analytic", "chebyshev
   type <- match.arg(type)
   P <- .pol_check(G, H); G <- P$G; H <- P$H
   E <- .pol_check_eq(A, B, G); A <- E$A; B <- E$B
+  if (identical(type, "chebyshev")) return(.pol_chebyshev(A, B, G, H))
 
   # x = c + Z z, the columns of Z being an orthonormal basis of the directions of
   # {Ax = B}; s_i is the norm of g_i within these directions, zero for an inequality
   # constant on {Ax = B}.
   Z <- .pol_kernel(A, ncol(G))
   s <- .pol_norms(G, A, Z)
-  if (identical(type, "chebyshev")) return(.pol_chebyshev(A, B, G, H, s))
 
-  c0 <- if (is.null(x0)) .pol_chebyshev(A, B, G, H, s)$center else as.numeric(x0)
-  if (!is.null(A) && max(abs(A %*% c0 - B)) > sqrt(.Machine$double.eps) * max(1, abs(B)))
+  c0 <- if (is.null(x0)) .pol_chebyshev(A, B, G, H)$center else as.numeric(x0)
+  if (!is.null(x0) && !is.null(A) &&
+      max(abs(A %*% c0 - B)) > sqrt(.Machine$double.eps) * max(1, abs(B)))
     stop("x0 must satisfy the equality constraints (Ax = B).")
   Gz <- (G %*% Z)[s > 0, , drop = FALSE]
   Hz <- (H - as.numeric(G %*% c0))[s > 0]
@@ -85,35 +81,20 @@ lim.center <- function(lim, type = c("analytic", "chebyshev"), x0 = NULL,
 }
 
 
-# Chebyshev center, by one linear program: maximise r subject to Ax = B and
-# g_i x - s_i r >= H_i, that is, the ball of center x and radius r within {Ax = B}
-# lies in every half-space.
-.pol_chebyshev <- function(A, B, G, H, s) {
-  n <- ncol(G)
-  mat <- cbind(G, -s); dir <- rep(">=", nrow(G)); rhs <- H
-  if (!is.null(A)) {
-    mat <- rbind(cbind(A, 0), mat); dir <- c(rep("==", nrow(A)), dir); rhs <- c(B, rhs)
-  }
-  sol <- Rglpk_solve_LP(obj = c(numeric(n), 1), mat = mat, dir = dir, rhs = rhs,
-                        bounds = list(lower = list(ind = seq_len(n), val = rep(-Inf, n))),
-                        max = TRUE, control = list(tm_limit = .pol_tm_limit))
-  x <- sol$solution[seq_len(n)]; r <- sol$solution[n + 1L]
-  # Ax = B holds up to the tolerance of the solver only, an error that an ill-scaled row
-  # of G amplifies in G x - H: beyond rounding errors, x is projected onto {Ax = B}, and
-  # the radius computed again at the projected point.
-  if (sol$status == 0L && !is.null(A)) {
-    res <- as.numeric(A %*% x - B)
-    if (max(abs(res)) > 1e3 * .Machine$double.eps * max(1, abs(B), max(abs(A)) * sum(abs(x)))) {
-      x <- x - as.numeric(ginv(A) %*% res)
-      if (any(s > 0)) r <- min(((as.numeric(G %*% x) - H) / s)[s > 0])
-    }
-  }
-  if (sol$status != 0L || r <= sqrt(.Machine$double.eps))
+# Chebyshev center, by one linear program in the coordinates z of pol.exfoliate(), in which
+# each row of G has norm 1 within {Ax = B}: maximise r subject to g_i z - r >= h_i.
+.pol_chebyshev <- function(A, B, G, H) {
+  aff <- .pol_affine(A, B, ncol(G)); d <- ncol(aff$Z)
+  live <- rowSums(G != 0) > 0
+  rz <- .pol_rows(G, H, A, aff, live)
+  live <- live & !rz$const
+  sol <- if (d > 0L && any(live))
+    .pol_lp(c(numeric(d), 1), cbind(rz$G[live, , drop = FALSE], -1), rz$h[live], max = TRUE, free = d)
+  if (is.null(sol) || sol$status != "optimal" || sol$optimum <= sqrt(.Machine$double.eps))
     stop("No interior point found: the polytope is empty, unbounded, or flat ",
          "(some inequality holds as an equality on the whole polytope: see lim.exfoliate()), ",
-         "or the linear program failed (a row of G with coefficients of very different ",
-         "sizes, or a polytope too small for the tolerances: rescale it).")
-  list(center = x, radius = r)
+         "or the linear program failed (a polytope too small for the tolerances: rescale it).")
+  list(center = aff$x0 + as.numeric(aff$Z %*% sol$solution[seq_len(d)]), radius = sol$optimum)
 }
 
 
@@ -122,11 +103,14 @@ lim.center <- function(lim, type = c("analytic", "chebyshev"), x0 = NULL,
 # polytope and decreasing F (Armijo), until half the squared Newton decrement is
 # below tol.
 .pol_analytic <- function(G, H, max_iter, tol) {
+  if (nrow(G) <= ncol(G)) stop("No analytic center: the polytope is unbounded.", call. = FALSE)
   z <- numeric(ncol(G))
   for (it in seq_len(max_iter)) {
     d <- as.numeric(G %*% z) - H
     grad <- -as.numeric(crossprod(G, 1 / d))
-    step <- -solve(crossprod(G, G / d^2), grad)
+    # Newton step, as a least squares solution: the Hessian would square the conditioning.
+    step <- tryCatch(qr.solve(G / d, rep(1, nrow(G)), tol = 1e-14), error = function(e)
+      stop("No analytic center: the polytope is unbounded, or too elongated.", call. = FALSE))
     dec2 <- -sum(grad * step)
     if (dec2 / 2 <= tol) return(z)
     Gs <- as.numeric(G %*% step)
@@ -139,6 +123,9 @@ lim.center <- function(lim, type = c("analytic", "chebyshev"), x0 = NULL,
     }
     z <- z + t * step
   }
+  # A decrement below 1 would prove that the center exists; it stays at 1 when there is none.
+  if (dec2 > 1 - 1e-6)
+    stop("No analytic center: the polytope is unbounded, or too elongated.", call. = FALSE)
   warning("Analytic center: maximum number of iterations reached.")
   z
 }

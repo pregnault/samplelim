@@ -20,7 +20,8 @@
 #' \itemize{
 #' \item \code{G} and \code{H}, describing the rounded polytope
 #' \eqn{\{ y : GZy \geq H - Gx_0 \}}, each row being divided by its margin at
-#' \eqn{x_0}, so that \code{H} is \eqn{-1};
+#' \eqn{x_0}, so that \code{H} is \eqn{-1}, except
+#' for a zero row of \code{G};
 #' \item \code{x0} and \code{Z}, the change of coordinates \eqn{x = x_0 + Z y}.
 #' }
 #' For \code{lim.round()}, \code{lim} with these four components replaced. When \code{lim}
@@ -38,9 +39,8 @@ pol.round <- function(G, H) {
   x0 <- pol.center(G = G, H = H)
   d <- as.numeric(G %*% x0) - H
   nz <- rowSums(G != 0) > 0                                # zero rows play no part
-  e <- eigen(crossprod(G[nz, , drop = FALSE], G[nz, , drop = FALSE] / d[nz]^2),
-             symmetric = TRUE)                             # M, positive definite
-  Z <- e$vectors %*% (t(e$vectors) / sqrt(e$values))     # M^(-1/2)
+  e <- svd(G[nz, , drop = FALSE] / d[nz], nu = 0)          # M = V D^2 V', positive definite
+  Z <- e$v %*% (t(e$v) / e$d)                              # M^(-1/2)
   # Rows divided by their margin d: on a small polytope, they would otherwise be below the
   # tolerance of the solver.
   G <- G %*% Z; H <- -d

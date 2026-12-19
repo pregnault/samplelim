@@ -150,10 +150,6 @@ default, of the reduced one if \env{round} is \code{FALSE}. Unless \env{starting
 given, the walk starts at a center of the polytope; a polytope without equality
 constraints that is not rounded, at the origin if it is an interior point.
 
-A polytope with coefficients of very different sizes in the same row of \code{G} (1 and
-\eqn{10^8}) may be refused once exfoliated: rescale its unknowns, or set
-\env{exfoliate} to \code{FALSE}.
-
 Each step can be turned off. The walks need a polytope without equality constraints:
 \code{reduce = FALSE} is an error if there are any, declared or found by the exfoliation.
 

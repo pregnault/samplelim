@@ -127,8 +127,9 @@ pol.exfoliate <- function(A = NULL, B = NULL, G, H, tol = 1e-9) {
     # Gap of each constraint, zero for an implicit equality; below the tolerance of the
     # solver, it may come out negative, hence the absolute value.
     top <- gap <- rep(Inf, nrow(G))
+    h <- rz$h[live] + min(0, rad$optimum)        # feasible, when the radius is negative
     for (i in which(live)) {
-      hi <- .pol_lp(rz$G[i, ], rz$G[live, , drop = FALSE], rz$h[live], max = TRUE)
+      hi <- .pol_lp(rz$G[i, ], rz$G[live, , drop = FALSE], h, max = TRUE)
       if (hi$status == "optimal") { top[i] <- hi$optimum; gap[i] <- abs(hi$optimum - rz$h[i]) }
     }
     # Of several implicit equalities, the least parallel to those of A comes first.
@@ -143,7 +144,7 @@ pol.exfoliate <- function(A = NULL, B = NULL, G, H, tol = 1e-9) {
     if (gap[i] <= 1e3 * .Machine$double.eps * max(1, abs(rz$h[i]))) {
       b <- H[i]
     } else {
-      lo <- .pol_lp(rz$G[i, ], rz$G[live, , drop = FALSE], rz$h[live])
+      lo <- .pol_lp(rz$G[i, ], rz$G[live, , drop = FALSE], h)
       if (lo$status != "optimal") stop("A linear program failed; the polytope may be too small: rescale it.")
       b <- as.numeric(G[i, ] %*% aff$x0) + rz$sp[i] * (top[i] + lo$optimum) / 2
     }

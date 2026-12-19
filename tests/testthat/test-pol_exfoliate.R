@@ -284,7 +284,7 @@ test_that("nearly parallel constraints are seen as they are, or refused", {
   lim <- list(A = matrix(c(1, 0, 0), 1), B = 0,
               G = rbind(diag(3), -diag(3), c(1, 1e-10, 0)), H = c(rep(-1, 6), 0))
   expect_error(lim.exfoliate(lim), "nearly constant")
-  lim$G[7, 2] <- 1e-6
+  lim$G[7, 2] <- 1e-8
   for (e in c(TRUE, FALSE)) for (o in c(TRUE, FALSE))
     expect_gt(min(rlim(lim, nsamp = 200, seed = 1, type = "BiW", exfoliate = e, round = o)[, 2]), 0)
 })
@@ -311,4 +311,22 @@ test_that("a row constant on the polytope is not refused because of rounding err
              c(0, 0, 0, 0, 1), c(0, 0, 1, 0, 0), c(1, 0, 0, 0, 0), c(-1e5, 0, 0, -1, 0))
   exf <- pol.exfoliate(G = G, H = c(-92699, -0.1, 7837, -sum(x), rev(x), -1e5 * x[1] - 0.1))
   expect_identical(which(exf$implicit), 4:7)
+})
+
+test_that("a flat polytope whose inscribed ball has a slightly negative radius is not refused", {
+  # x10 >= 0 and 0.702 (x2 + 10 x3) >= 0.1 x10, where x2 + 10 x3 = 0.1 x10 / 0.795 by the
+  # equalities: x10 = 0. The solver finds a radius of about -3e-8, because of x1 = 6612.9.
+  A <- matrix(0, 7, 11)
+  A[1, c(1, 2, 4, 7, 8)] <- c(0.1, -1, -10, -0.1, -1)
+  A[2, c(2, 3, 9, 10)] <- c(1, 10, -10, -0.1)
+  A[3, 4:5] <- 10
+  A[4, 6] <- 1
+  A[5, c(3, 5, 6, 10, 11)] <- c(-10, -10, -10, 1, 10)
+  A[6, 1] <- 0.1
+  A[7, c(2, 3, 9)] <- c(-0.205, -2.05, 10)
+  G <- matrix(0, 2, 11)
+  G[1, 10] <- 0.1
+  G[2, c(2, 3, 10)] <- c(0.702, 7.02, -0.1)
+  exf <- lim.exfoliate(list(A = A, B = c(0, 0, 0, 0, 0, 661.29, 0), G = G, H = c(0, 0)))
+  expect_identical(exf$status$G, c("implicit", "implicit"))
 })
