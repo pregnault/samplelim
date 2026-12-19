@@ -7,11 +7,12 @@
 #' \enumerate{
 #' \item the implicit equalities, that is, the inequality constraints holding as equalities
 #' on the whole of \eqn{\mathcal{P}}, are moved from \code{G} to \code{A};
-#' \item the redundant inequality constraints, that is, those implied by the others, are
-#' removed.
+#' \item the redundant constraints, that is, the equalities and the inequalities implied by
+#' the others, are removed.
 #' }
-#' This is the first step of the pre-processing, before the reduction by
-#' \code{\link{lim.redpol}()} and the rounding by \code{\link{lim.round}()}.
+#' This is by default the first step of the pre-processing, before the reduction by
+#' \code{\link{lim.redpol}()} and the rounding by \code{\link{lim.round}()}. It can also be
+#' applied after them.
 #'
 #' All the tests are made in orthonormal coordinates of the affine space
 #' \eqn{\{Ax = B\}}, each row of \code{G} being normalised within this space, so that the
@@ -43,7 +44,8 @@
 #' The tests being made within \eqn{\{Ax = B\}}, exfoliating \eqn{\mathcal{P}} and then
 #' reducing it removes, up to the tolerances, the same inequality constraints as reducing
 #' it and then exfoliating the reduced polytope. The tolerances are absolute, in the units
-#' of the unknowns: a polytope much smaller than 1 in some direction should be rescaled.
+#' of the unknowns: a polytope much smaller than 1 in some direction should be rescaled,
+#' and so should unknowns larger than about 1e5, whose rounding errors exceed \code{tol}.
 #' Moving a constraint of nonzero gap to \code{A} keeps a slice of \eqn{\mathcal{P}}
 #' only, and removing a constraint redundant up to \code{tol} may add to
 #' \eqn{\mathcal{P}} a slice of thickness at most \code{tol}.
@@ -59,8 +61,8 @@
 #'
 #' @return For \code{pol.exfoliate()}, a list with six components; namely:
 #' \itemize{
-#' \item \code{A} and \code{B}, with the implicit equalities appended (\code{NULL} if there
-#'   are no equality constraints at all);
+#' \item \code{A} and \code{B}, without the redundant equalities, and with the implicit
+#'   equalities appended (\code{NULL} if there are no equality constraints at all);
 #' \item \code{G} and \code{H}, without the implicit equalities and the redundant
 #'   constraints;
 #' \item \code{implicit}, a logical vector, \code{TRUE} for the implicit equalities, removed
@@ -69,8 +71,14 @@
 #'   removed from \code{G}.
 #' }
 #' For \code{lim.exfoliate()}, \code{lim} with its components \code{A}, \code{B}, \code{G}
-#' and \code{H} replaced. Its other components, such as the names and numbers of the
-#' declared constraints, are left unchanged.
+#' and \code{H} replaced, and a component \code{status} telling what became of each
+#' constraint of the model: a list of two character vectors, \code{G} (\code{"kept"},
+#' \code{"redundant"} or \code{"implicit"}, one per row of \code{G} as declared) and
+#' \code{A} (\code{"kept"} or \code{"redundant"}, one per declared equality). Its other
+#' components, such as the names and numbers of the declared constraints, are left
+#' unchanged. The status follows the constraints through the next steps. After changing
+#' them by hand, set \code{lim$status} to \code{NULL} to start again from the new ones: a
+#' change in their number is detected, with a warning, but not one row replaced by another.
 #' @importFrom Rglpk Rglpk_solve_LP
 #' @importFrom MASS Null ginv
 #' @export
@@ -90,6 +98,8 @@ pol.exfoliate <- function(A = NULL, B = NULL, G, H, tol = 1e-9) {
   live <- rowSums(G^2) > 0                       # a zero row always holds
   redundant[!live] <- TRUE
   aff <- .pol_affine(A, B, ncol(G))              # {Ax = B} = {x0 + Z z}
+  dep <- .pol_dependent(A)                       # redundant equalities, compatible (checked)
+  if (any(dep)) { A <- A[!dep, , drop = FALSE]; B <- B[!dep] }
   folds <- 0L                                    # implicit equalities appended so far
 
   # 1. Implicit equalities, one at a time, until the polytope contains a ball of {Ax = B}.
@@ -166,16 +176,22 @@ pol.exfoliate <- function(A = NULL, B = NULL, G, H, tol = 1e-9) {
 lim.exfoliate <- function(lim, tol = 1e-9) {
   if (!is.list(lim) || is.null(lim$G) || is.null(lim$H))
     stop("`lim` must be a list with components G and H.", call. = FALSE)
+  P <- .pol_check(lim$G, lim$H)
+  status <- .lim_status(lim, P$G, .pol_check_eq(lim$A, lim$B, P$G)$A)
   exf <- pol.exfoliate(A = lim$A, B = lim$B, G = lim$G, H = lim$H, tol = tol)
   if (any(exf$implicit) && length(lim$A) == 0L && !is.null(lim$Z))
     stop("The reduced polytope is flat: exfoliate the full polytope with lim.exfoliate(), ",
          "then reduce it.", call. = FALSE)
+  # 0 >= 0 holds as an equality: so reads, once reduced, an inequality tight on {Ax = B}.
+  exf$implicit <- exf$implicit | (rowSums(P$G != 0) == 0 & P$H == 0)
+  current <- which(status$G == "kept")           # declared rows still in G
+  status$G[current[exf$redundant]] <- "redundant"
+  status$G[current[exf$implicit]] <- "implicit"
+  lim$A <- exf$A
+  lim$B <- exf$B
   lim$G <- exf$G
   lim$H <- exf$H
-  if (NROW(exf$A) > NROW(lim$A)) {               # implicit equalities appended
-    lim$A <- exf$A
-    lim$B <- exf$B
-  }
+  lim$status <- status
   lim
 }
 
@@ -185,6 +201,8 @@ lim.exfoliate <- function(lim, tol = 1e-9) {
 # basis of the kernel of A; R^n itself if A is NULL.
 .pol_affine <- function(A, B, n) {
   if (is.null(A)) return(list(x0 = numeric(n), Z = diag(n)))
+  a <- sqrt(rowSums(A^2)); a[a == 0] <- 1        # each equality at the scale of a distance
+  A <- A / a; B <- B / a
   x0 <- as.numeric(ginv(A) %*% B)
   if (max(abs(A %*% x0 - B)) > sqrt(.Machine$double.eps) * max(1, abs(B)))
     stop("The equality constraints Ax = B have no solution.")

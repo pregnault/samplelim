@@ -45,3 +45,25 @@
 # Orthonormal basis of the kernel of A in R^n: R^n itself without equality constraints,
 # or with a zero matrix, for which Null() does not return a basis of the whole space.
 .pol_kernel <- function(A, n) if (any(A != 0)) Null(t(A)) else diag(n)
+
+# Rows of A that are linear combinations of the previous ones.
+.pol_dependent <- function(A) {
+  if (is.null(A)) return(logical(0))
+  q <- qr(t(A))
+  !(seq_len(nrow(A)) %in% q$pivot[seq_len(q$rank)])
+}
+
+# Status of the constraints of a lim object, as declared: that of the previous steps if
+# any, when it matches the constraints present (implicit equalities may have been appended
+# to A); otherwise every constraint is kept, but the equalities implied by the others.
+.lim_status <- function(lim, G, A) {
+  old <- lim$status
+  if (!is.null(old)) {
+    nA <- sum(old$A == "kept") + c(0, sum(old$G == "implicit"))
+    if (sum(old$G == "kept") == nrow(G) &&
+        (is.null(A) || (nrow(A) >= nA[1] && nrow(A) <= nA[2]))) return(old)
+    warning("The constraints of `lim` have changed since its `status` was computed: it ",
+            "starts again from the present constraints.", call. = FALSE)
+  }
+  list(G = rep("kept", nrow(G)), A = c("kept", "redundant")[1 + .pol_dependent(A)])
+}

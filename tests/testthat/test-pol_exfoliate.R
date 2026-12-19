@@ -105,7 +105,7 @@ test_that("lim.exfoliate keeps the other components of a reduced polytope", {
   red <- lim.redpol(df2lim(DF))
   out <- lim.exfoliate(red)
   expect_equal(nrow(out$G), 44)
-  expect_named(out, names(red))
+  expect_named(out, c(names(red), "status"), ignore.order = TRUE)
   expect_identical(out$x0, red$x0)
   expect_identical(out$Z, red$Z)
 })
@@ -116,7 +116,7 @@ test_that("lim.exfoliate works on the full polytope, before the reduction", {
   exf <- lim.exfoliate(BOWF)
   expect_equal(nrow(exf$G), 44)
   expect_identical(exf$A, BOWF$A)
-  expect_named(exf, names(BOWF))
+  expect_named(exf, c(names(BOWF), "status"))
   # exfoliate, then reduce: the 44 constraints of reduce, then exfoliate, no zero row
   red <- lim.redpol(exf)
   expect_equal(nrow(red$G), 44)
@@ -197,3 +197,62 @@ test_that("pol.exfoliate handles unbounded polyhedra and refuses empty ones", {
                "empty")
 })
 
+
+test_that("lim.exfoliate tells what became of each declared constraint", {
+  # x1 + x2 + x3 + x4 = 2 declared twice; x1 + x2 >= 1 and x3 + x4 >= 1 force x1 + x2 = 1
+  lim <- list(A = rbind(rep(1, 4), rep(2, 4)), B = c(2, 4),
+              G = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4)),
+              H = c(1, 1, rep(0, 4), rep(-1, 4)))
+  exf <- lim.exfoliate(lim)
+  expect_identical(exf$status$A, c("kept", "redundant"))
+  expect_identical(exf$status$G[1:2], c("implicit", "implicit"))
+  expect_equal(sum(exf$status$G == "kept"), nrow(exf$G))
+  # the redundant equality is removed, the implicit one appended
+  expect_equal(nrow(exf$A), 2)
+  expect_equal(qr(exf$A)$rank, 2)
+  # a second exfoliation changes nothing
+  expect_identical(lim.exfoliate(exf)$status, exf$status)
+  # an equality contradicting the others is still an error, not a redundant one
+  lim$B <- c(2, 5)
+  expect_error(lim.exfoliate(lim), "no solution")
+  # the redundant equality is not the last one
+  lim$A <- rbind(lim$A, c(1, 0, 0, 0)); lim$B <- c(2, 4, 0.3)
+  exf <- lim.exfoliate(lim)
+  expect_identical(exf$status$A, c("kept", "redundant", "kept"))
+  expect_equal(exf$A[1:2, ], lim$A[c(1, 3), ])
+  expect_equal(exf$B[1:2], c(2, 0.3))
+  # a declared row 0 >= 0 holds as an equality
+  zero <- list(A = matrix(1, 1, 3), B = 1, G = rbind(diag(3), 0), H = numeric(4))
+  expect_identical(lim.exfoliate(zero)$status$G[4], "implicit")
+})
+
+test_that("a second exfoliation updates the status of the declared constraints", {
+  # x1 + x2 <= 1.5, declared last, is relaxed after the first exfoliation
+  exf <- lim.exfoliate(list(G = rbind(1, diag(2), -diag(2), -1), H = c(-5, 0, 0, -1, -1, -1.5)))
+  expect_identical(exf$status$G, c("redundant", rep("kept", 5)))
+  exf$H[5] <- -5
+  expect_identical(lim.exfoliate(exf)$status$G, c("redundant", rep("kept", 4), "redundant"))
+})
+
+test_that("the status starts again when the constraints have been changed by hand", {
+  exf <- lim.exfoliate(list(G = rbind(diag(2), -diag(2), c(-1, -1)), H = c(0, 0, -1, -1, -5)))
+  expect_identical(exf$status$G, c(rep("kept", 4), "redundant"))
+  less <- exf; less$G <- exf$G[-3, ]; less$H <- exf$H[-3]
+  expect_warning(out <- lim.exfoliate(less), "have changed")
+  expect_identical(out$status$G, rep("kept", 3))
+  more <- exf; more$G <- rbind(exf$G, c(-1, -1)); more$H <- c(exf$H, -1)
+  expect_warning(out <- lim.exfoliate(more), "have changed")
+  expect_identical(out$status$G, c("kept", "kept", "redundant", "redundant", "kept"))
+  eq <- exf; eq$A <- matrix(c(1, -1), 1); eq$B <- 0
+  expect_warning(out <- lim.exfoliate(eq), "have changed")
+  expect_identical(out$status$A, "kept")
+})
+
+test_that("an equality with coefficients of very different sizes is not refused", {
+  # x1 = 0.25 - x3 / 1e8 and x1 + x2 + x3 = 1
+  lim <- list(A = rbind(1, c(1e8, 0, 1)), B = c(1, 1e8 * 0.25 + 0.25),
+              G = rbind(diag(3), -diag(3)), H = c(0, 0, 0, -1, -1, -1))
+  x <- rlim(lim, nsamp = 200, seed = 1, type = "BiW")
+  expect_lt(max(abs(x[, 1] - 0.25)), 1e-6)
+  expect_gt(sd(x[, 2]), 0.1)
+})

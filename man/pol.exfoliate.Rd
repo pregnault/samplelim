@@ -30,8 +30,8 @@ polytope, as returned by \code{\link{lim.redpol}()}.}
 \value{
 For \code{pol.exfoliate()}, a list with six components; namely:
 \itemize{
-\item \code{A} and \code{B}, with the implicit equalities appended (\code{NULL} if there
-  are no equality constraints at all);
+\item \code{A} and \code{B}, without the redundant equalities, and with the implicit
+  equalities appended (\code{NULL} if there are no equality constraints at all);
 \item \code{G} and \code{H}, without the implicit equalities and the redundant
   constraints;
 \item \code{implicit}, a logical vector, \code{TRUE} for the implicit equalities, removed
@@ -40,8 +40,14 @@ For \code{pol.exfoliate()}, a list with six components; namely:
   removed from \code{G}.
 }
 For \code{lim.exfoliate()}, \code{lim} with its components \code{A}, \code{B}, \code{G}
-and \code{H} replaced. Its other components, such as the names and numbers of the
-declared constraints, are left unchanged.
+and \code{H} replaced, and a component \code{status} telling what became of each
+constraint of the model: a list of two character vectors, \code{G} (\code{"kept"},
+\code{"redundant"} or \code{"implicit"}, one per row of \code{G} as declared) and
+\code{A} (\code{"kept"} or \code{"redundant"}, one per declared equality). Its other
+components, such as the names and numbers of the declared constraints, are left
+unchanged. The status follows the constraints through the next steps. After changing
+them by hand, set \code{lim$status} to \code{NULL} to start again from the new ones: a
+change in their number is detected, with a warning, but not one row replaced by another.
 }
 \description{
 The functions \code{pol.exfoliate()} and \code{lim.exfoliate()} clean the description of
@@ -51,11 +57,12 @@ being optional, without changing the polytope, up to the tolerances given below:
 \enumerate{
 \item the implicit equalities, that is, the inequality constraints holding as equalities
 on the whole of \eqn{\mathcal{P}}, are moved from \code{G} to \code{A};
-\item the redundant inequality constraints, that is, those implied by the others, are
-removed.
+\item the redundant constraints, that is, the equalities and the inequalities implied by
+the others, are removed.
 }
-This is the first step of the pre-processing, before the reduction by
-\code{\link{lim.redpol}()} and the rounding by \code{\link{lim.round}()}.
+This is by default the first step of the pre-processing, before the reduction by
+\code{\link{lim.redpol}()} and the rounding by \code{\link{lim.round}()}. It can also be
+applied after them.
 }
 \details{
 All the tests are made in orthonormal coordinates of the affine space
@@ -88,7 +95,8 @@ linear program that fails keeps the constraint, with a warning.
 The tests being made within \eqn{\{Ax = B\}}, exfoliating \eqn{\mathcal{P}} and then
 reducing it removes, up to the tolerances, the same inequality constraints as reducing
 it and then exfoliating the reduced polytope. The tolerances are absolute, in the units
-of the unknowns: a polytope much smaller than 1 in some direction should be rescaled.
+of the unknowns: a polytope much smaller than 1 in some direction should be rescaled,
+and so should unknowns larger than about 1e5, whose rounding errors exceed \code{tol}.
 Moving a constraint of nonzero gap to \code{A} keeps a slice of \eqn{\mathcal{P}}
 only, and removing a constraint redundant up to \code{tol} may add to
 \eqn{\mathcal{P}} a slice of thickness at most \code{tol}.
