@@ -22,7 +22,8 @@ as returned by \code{\link{lim.redpol}()}. A list with equality constraints
 For \code{pol.round()}, a list with four components; namely:
 \itemize{
 \item \code{G} and \code{H}, describing the rounded polytope
-\eqn{\{ y : GZy \geq H - Gx_0 \}};
+\eqn{\{ y : GZy \geq H - Gx_0 \}}, each row being divided by its margin at
+\eqn{x_0}, so that \code{H} is \eqn{-1};
 \item \code{x0} and \code{Z}, the change of coordinates \eqn{x = x_0 + Z y}.
 }
 For \code{lim.round()}, \code{lim} with these four components replaced. When \code{lim}

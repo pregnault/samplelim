@@ -44,6 +44,15 @@ test_that("pol.round ignores a zero row, which always holds", {
   expect_equal(rnd$Z, pol.round(sl$G, sl$H)$Z, tolerance = 1e-8)
 })
 
+test_that("pol.round gives a polytope of size 1 whatever the size of the polytope", {
+  for (s in c(1e-6, 1, 1e6)) {
+    rnd <- pol.round(rbind(diag(5), rep(-1, 5)), c(numeric(5), -s))
+    expect_identical(rnd$H, rep(-1, 6))
+    r <- pol.ranges(G = rnd$G, H = rnd$H)[, 3]
+    expect_true(all(r > 2 & r < 20))
+  }
+})
+
 test_that("pol.round rejects malformed input", {
   sl <- .sliver()
   expect_error(pol.round(sl$G, sl$H[-1]), "incompatible")
