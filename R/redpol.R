@@ -7,7 +7,7 @@
 #' \item the matrix \eqn{G'=GZ} and the vector \eqn{H'=H-Gx_0} describing the reduced polytope \eqn{\mathcal{P'}= \{ x \in \mathbb{R}^{n-k}: G'x \geq H'\}} with \eqn{k=\mathtt{rank}(A)}.
 #'  }
 #'  
-#'  The reduction is the second step of the pre-processing: apply first
+#'  The reduction is by default the second step of the pre-processing: apply first
 #'  \code{\link{lim.exfoliate}()}, which moves to \code{A} every inequality holding as an
 #'  equality on the whole polytope and removes the redundant ones, so that the reduced
 #'  polytope has an interior point.
@@ -18,17 +18,20 @@
 #'
 #' @param lim A list with four components \code{A}, \code{B}, \code{G} and \code{H} representing
 #' the polytope to be reduced.
-#' @param test A boolean if equal \code{TRUE} checks for unknowns fixed by the inequalities
-#' (range zero, see \code{\link{pol.ranges}()}) and adds them as equalities. It does not see
-#' a fixed combination of unknowns; \code{\link{lim.exfoliate}()} finds them all, after
-#' which the check is unnecessary.
+#' @param test A boolean if equal \code{TRUE} checks for additional equalities hidden in
+#' inequalities, with \code{\link{pol.exfoliate}()}, and adds them to \code{A}. No
+#' inequality is removed. The check is unnecessary after \code{\link{lim.exfoliate}()}.
+#' Without any equality, declared or hidden, there is nothing to reduce: this is an error.
 #'
-#' @return A list with four components; namely:
+#' @return A list with five components; namely:
 #' \itemize{
 #'   \item \code{G}
 #'   \item \code{H}
 #'   \item \code{x0}
 #'   \item \code{Z}
+#'   \item \code{status}, the status of each declared constraint; see
+#'     \code{\link{lim.exfoliate}()}, which alone examines the inequalities: they are all
+#'     \code{"kept"} before it
 #' }
 #' 
 #' @rdname lim.redpol
@@ -41,34 +44,31 @@
 #' BOWFred <- lim.redpol(BOWF)
 #' str(BOWFred, max.length = 1)
 lim.redpol <-function(lim,test=TRUE){
-  A=lim$A
-  B=lim$B
-  G=lim$G
-  H=lim$H
+  P <- .pol_check(lim$G, lim$H); G <- P$G; H <- P$H
+  E <- .pol_check_eq(lim$A, lim$B, G); A <- E$A; B <- E$B
   tol=sqrt(.Machine$double.eps) #the smallest positive floating-point number x such that 1 + x != 1 on the current machine
   ## 0. Setup problem
+  
+  status <- .lim_status(lim, G, A)
+  
+  ## additional checks for equalities, hidden in inequalities... (Karline S.)
+  ineq <- rep(TRUE, nrow(G))
+  if (test)   {
+    exf <- pol.exfoliate(A, B, G, H)
+    A <- exf$A
+    B <- exf$B
+    ineq <- !exf$implicit
+  }
   
   if (is.null(A)){
     stop("no equalities found")
   }
   
-  NUnknowns<-ncol(A)
-  
-  ## additional checks for equalities, hidden in inequalities... (Karline S.)
-  if (test && !is.null(G))   {
-    xr <- pol.ranges(A,B,G,H)
-    ii <- which (xr[,3]==0)
-    if (length(ii)>0) { # if they exist: add regular equalities !
-      dia <- diag(nrow=nrow(xr))
-      A  <- rbind(A,dia[ii,])
-      B  <- c(B,xr[ii,1])
-  }}
-  
-  
   ## find a particular solution x0: a Chebyshev center, strictly interior
-  x0 <- pol.center(A = A, B = B, G = G, H = H, type = "chebyshev")$center
+  x0 <- pol.center(A = A, B = B, G = G[ineq, , drop = FALSE], H = H[ineq],
+                   type = "chebyshev")$center
   
-  Z <- .pol_kernel(A, NUnknowns); Z[abs(Z)<tol] <- 0  #x=x0+Zq ; AZ=0
+  Z <- .pol_kernel(A, ncol(G)); Z[abs(Z)<tol] <- 0  #x=x0+Zq ; AZ=0
   
   k <- ncol(Z)
   
@@ -83,7 +83,7 @@ lim.redpol <-function(lim,test=TRUE){
   const <- rowSums(g != 0) == 0
   h[abs(h) < tol * ifelse(const, pmax(1, abs(H), s * sqrt(sum(x0^2))), pmin(1, s))] <- 0
   
-  return(list("G"=g,"H"=h,"x0"=x0,"Z"=Z))
+  return(list("G"=g,"H"=h,"x0"=x0,"Z"=Z,"status"=status))
   
 }
 

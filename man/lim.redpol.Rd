@@ -16,10 +16,10 @@ full2red(sample, x0, Z)
 \item{lim}{A list with four components \code{A}, \code{B}, \code{G} and \code{H} representing
 the polytope to be reduced.}
 
-\item{test}{A boolean if equal \code{TRUE} checks for unknowns fixed by the inequalities
-(range zero, see \code{\link{pol.ranges}()}) and adds them as equalities. It does not see
-a fixed combination of unknowns; \code{\link{lim.exfoliate}()} finds them all, after
-which the check is unnecessary.}
+\item{test}{A boolean if equal \code{TRUE} checks for additional equalities hidden in
+inequalities, with \code{\link{pol.exfoliate}()}, and adds them to \code{A}. No
+inequality is removed. The check is unnecessary after \code{\link{lim.exfoliate}()}.
+Without any equality, declared or hidden, there is nothing to reduce: this is an error.}
 
 \item{sample}{A matrix where each row corresponds to a point inside either the full or the reduced polytope.}
 
@@ -28,12 +28,15 @@ which the check is unnecessary.}
 \item{Z}{The matrix used during the reduction of the polytope (returned by \code{lim.redpol()}).}
 }
 \value{
-A list with four components; namely:
+A list with five components; namely:
 \itemize{
   \item \code{G}
   \item \code{H}
   \item \code{x0}
   \item \code{Z}
+  \item \code{status}, the status of each declared constraint; see
+    \code{\link{lim.exfoliate}()}, which alone examines the inequalities: they are all
+    \code{"kept"} before it
 }
 }
 \description{
@@ -44,7 +47,7 @@ Precisely, taking the polytope \eqn{\mathcal{P}= \{ x \in \mathbb{R}^n: Ax = B, 
 \item the matrix \eqn{G'=GZ} and the vector \eqn{H'=H-Gx_0} describing the reduced polytope \eqn{\mathcal{P'}= \{ x \in \mathbb{R}^{n-k}: G'x \geq H'\}} with \eqn{k=\mathtt{rank}(A)}.
  }
  
- The reduction is the second step of the pre-processing: apply first
+ The reduction is by default the second step of the pre-processing: apply first
  \code{\link{lim.exfoliate}()}, which moves to \code{A} every inequality holding as an
  equality on the whole polytope and removes the redundant ones, so that the reduced
  polytope has an interior point.

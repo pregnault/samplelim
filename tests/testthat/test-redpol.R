@@ -71,17 +71,49 @@ test_that("lim.redpol reduces around a Chebyshev center", {
   expect_equal(r0, lim.center(red, type = "chebyshev")$radius, tolerance = 1e-8)
 })
 
-test_that("lim.redpol stops on a hidden equality that fixes no unknown", {
+test_that("lim.redpol finds a hidden equality that fixes no unknown", {
   # x1 + x2 + x3 + x4 = 2, x1 + x2 >= 1, x3 + x4 >= 1, 0 <= x <= 1 force x1 + x2 = 1,
   # which the ranges of the unknowns do not reveal
   lim_exm <- list(A = matrix(1, 1, 4), B = 2,
                   G = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4)),
                   H = c(1, 1, rep(0, 4), rep(-1, 4)))
-  expect_error(lim.redpol(lim_exm), "No interior point")
-  # exfoliated first, the hidden equality is moved to A, and the reduction works
-  red <- lim.redpol(lim.exfoliate(lim_exm))
-  expect_equal(ncol(red$G), 2)
-  expect_gt(min(lim_exm$G %*% red$x0 - lim_exm$H), -1e-10)
+  expect_error(lim.redpol(lim_exm, test = FALSE), "No interior point")
+  for (red in list(lim.redpol(lim_exm), lim.redpol(lim.exfoliate(lim_exm), test = FALSE))) {
+    expect_equal(ncol(red$G), 2)
+    expect_gt(min(lim_exm$G %*% red$x0 - lim_exm$H), -1e-10)
+  }
+  # also without declared equalities: x1 + x2 = 1 as two inequalities
+  flat <- list(G = rbind(c(1, 1), c(-1, -1), diag(2)), H = c(1, -1, 0, 0))
+  expect_equal(ncol(lim.redpol(flat)$G), 1)
+})
+
+test_that("lim.exfoliate and lim.redpol commute", {
+  DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
+  hidden <- list(A = rbind(rep(1, 4), rep(2, 4)), B = c(2, 4),
+                 G = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4)),
+                 H = c(1, 1, rep(0, 4), rep(-1, 4)))
+  fixed <- list(A = matrix(1, 1, 3), B = 1, G = rbind(diag(3), c(-1, 0, 0)), H = rep(0, 4))
+  zero <- list(A = matrix(1, 1, 3), B = 1, G = rbind(diag(3), 0), H = numeric(4))
+  # large values: tight rows are so up to rounding errors only
+  large <- list(A = matrix(1, 1, 4), B = 20100,
+                G = rbind(7000 * c(1, 1, 0, 0), 7000 * c(0, 0, 1, 1), diag(4)),
+                H = c(7000 * 12300, 7000 * 7800, numeric(4)))
+  g <- c(1000, 9000, 0, 0); h <- 1000 * 8300 + 9000 * 8700
+  large2 <- list(A = matrix(1, 1, 4), B = 24200, G = rbind(g, -g, diag(4)),
+                 H = c(h, -h, numeric(4)))
+  g <- c(1000, 3000, 0, 0); h <- 1000 * 830000 + 3000 * 310000
+  large3 <- list(A = matrix(1, 1, 4), B = 1860000, G = rbind(g, -g, diag(4)),
+                 H = c(h, -h, numeric(4)))
+  for (lim in list(df2lim(DF), hidden, fixed, zero, large, large2, large3)) {
+    er <- lim.redpol(lim.exfoliate(lim))
+    re <- lim.exfoliate(lim.redpol(lim))
+    expect_identical(re$status, er$status)
+    expect_equal(dim(re$G), dim(er$G))
+    # same affine space, same polytope: each reference point is interior to the other
+    expect_equal(re$Z %*% t(re$Z), er$Z %*% t(er$Z), tolerance = 1e-8)
+    expect_gt(min(re$G %*% t(full2red(t(er$x0), re$x0, re$Z)) - re$H), 0)
+    expect_gt(min(er$G %*% t(full2red(t(re$x0), er$x0, er$Z)) - er$H), 0)
+  }
 })
 
 test_that("lim.redpol keeps the whole polytope on a row with coefficients of very different sizes", {
