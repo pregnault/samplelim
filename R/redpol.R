@@ -68,7 +68,7 @@ lim.redpol <-function(lim,test=TRUE){
   ## find a particular solution x0: a Chebyshev center, strictly interior
   x0 <- pol.center(A = A, B = B, G = G, H = H, type = "chebyshev")$center
   
-  Z <- Null(t(A)); Z[abs(Z)<tol] <- 0  #x=x0+Zq ; AZ=0
+  Z <- .pol_kernel(A, NUnknowns); Z[abs(Z)<tol] <- 0  #x=x0+Zq ; AZ=0
   
   k <- ncol(Z)
   

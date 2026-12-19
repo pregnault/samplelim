@@ -146,3 +146,16 @@ test_that("full2red returns expected values and is reversible",{
   
   expect_equal(x_full1, x_full2)
 })
+
+test_that("a zero matrix A constrains nothing", {
+  # 0 x = 0 and the rectangle [0, 1] x [0, 2]
+  rect <- list(A = matrix(0, 1, 2), B = 0, G = rbind(diag(2), -diag(2)), H = c(0, 0, -1, -2))
+  expect_equal(ncol(lim.redpol(rect)$Z), 2)
+  expect_equal(nrow(lim.exfoliate(rect)$G), 4)
+  expect_equal(lim.center(rect, type = "chebyshev")$radius, 0.5)
+  x <- rlim(rect, nsamp = 500, seed = 1, type = "BiW")
+  expect_gt(min(apply(x, 2, sd)), 0.2)
+  expect_gt(min(rect$G %*% t(x) - rect$H), -1e-8)
+  rect$B <- 1
+  expect_error(lim.exfoliate(rect), "no solution")
+})

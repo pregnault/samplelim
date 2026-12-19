@@ -41,3 +41,7 @@
     stop("A, B and G have incompatible dimensions.")
   list(A = A, B = B)
 }
+
+# Orthonormal basis of the kernel of A in R^n: R^n itself without equality constraints,
+# or with a zero matrix, for which Null() does not return a basis of the whole space.
+.pol_kernel <- function(A, n) if (any(A != 0)) Null(t(A)) else diag(n)

@@ -188,7 +188,7 @@ lim.exfoliate <- function(lim, tol = 1e-9) {
   x0 <- as.numeric(ginv(A) %*% B)
   if (max(abs(A %*% x0 - B)) > sqrt(.Machine$double.eps) * max(1, abs(B)))
     stop("The equality constraints Ax = B have no solution.")
-  list(x0 = x0, Z = Null(t(A)))
+  list(x0 = x0, Z = .pol_kernel(A, n))
 }
 
 # Rows of G in the coordinates z, normalised by their norm within {Ax = B}: g z >= h. A

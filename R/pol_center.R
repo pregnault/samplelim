@@ -57,7 +57,7 @@ pol.center <- function(A = NULL, B = NULL, G, H, type = c("analytic", "chebyshev
   # x = c + Z z, the columns of Z being an orthonormal basis of the directions of
   # {Ax = B}; s_i is the norm of g_i within these directions, zero for an inequality
   # constant on {Ax = B}.
-  Z <- if (is.null(A)) diag(ncol(G)) else Null(t(A))
+  Z <- .pol_kernel(A, ncol(G))
   s <- sqrt(rowSums((G %*% Z)^2))
   s[s <= sqrt(.Machine$double.eps) * sqrt(rowSums(G^2))] <- 0
   if (identical(type, "chebyshev")) return(.pol_chebyshev(A, B, G, H, s))
