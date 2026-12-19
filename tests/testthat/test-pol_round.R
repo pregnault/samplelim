@@ -32,7 +32,7 @@ test_that("pol.round maps the rounded polytope onto the original one", {
 
 test_that("pol.round collapses the anisotropy of BOWF-short", {
   DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
-  exf <- lim.exfoliate(lim.redpol(df2lim(DF)))
+  exf <- lim.redpol(lim.exfoliate(df2lim(DF)))
   rnd <- pol.round(exf$G, exf$H)
   expect_gt(.anisotropy(exf$G, exf$H), 100)
   expect_lt(.anisotropy(rnd$G, rnd$H), 6)
@@ -55,7 +55,7 @@ test_that("pol.round rejects malformed input", {
 test_that("lim.round composes the rounding with the reduction", {
   DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
   BOWF <- df2lim(DF)
-  rnd <- lim.round(lim.exfoliate(lim.redpol(BOWF)))
+  rnd <- lim.round(lim.redpol(lim.exfoliate(BOWF)))
   # the origin of the rounded polytope is the analytic center, mapped onto the unknowns
   x <- as.numeric(red2full(t(numeric(ncol(rnd$Z))), rnd$x0, rnd$Z))
   expect_lt(max(abs(BOWF$A %*% x - BOWF$B)), 1e-8)

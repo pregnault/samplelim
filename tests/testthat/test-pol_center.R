@@ -70,6 +70,17 @@ test_that("pol.center refuses a polytope without interior point", {
                "No interior point")
 })
 
+test_that("pol.center finds an interior point once the implicit equalities are in A", {
+  # x1 + x2 + x3 + x4 = 2, x1 + x2 >= 1, x3 + x4 >= 1, 0 <= x <= 1 force x1 + x2 = 1
+  A <- matrix(1, 1, 4); B <- 2
+  G <- rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4))
+  H <- c(1, 1, rep(0, 4), rep(-1, 4))
+  expect_error(pol.center(A = A, B = B, G = G, H = H, type = "chebyshev"), "lim.exfoliate")
+  exf <- pol.exfoliate(A = A, B = B, G = G, H = H)
+  expect_gt(pol.center(A = exf$A, B = exf$B, G = exf$G, H = exf$H,
+                       type = "chebyshev")$radius, 0.1)
+})
+
 # Tests on the behaviour of the lim.center function ----
 
 test_that("lim.center gives on the full polytope the centers of the reduced one", {

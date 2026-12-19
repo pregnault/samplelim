@@ -78,6 +78,10 @@ test_that("lim.redpol stops on a hidden equality that fixes no unknown", {
                   G = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4)),
                   H = c(1, 1, rep(0, 4), rep(-1, 4)))
   expect_error(lim.redpol(lim_exm), "No interior point")
+  # exfoliated first, the hidden equality is moved to A, and the reduction works
+  red <- lim.redpol(lim.exfoliate(lim_exm))
+  expect_equal(ncol(red$G), 2)
+  expect_gt(min(lim_exm$G %*% red$x0 - lim_exm$H), -1e-10)
 })
 
 # Tests on the behaviour of the red2full function ----

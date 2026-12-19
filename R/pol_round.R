@@ -9,8 +9,9 @@
 #' with \eqn{M = \sum_i g_i g_i^\top / (\langle g_i, x_0 \rangle - H_i)^2}, \eqn{g_i} being
 #' the \eqn{i}-th row of \code{G}, and \eqn{Z = M^{-1/2}}. The change of coordinates being
 #' affine, \code{\link{red2full}()} maps a uniform sample of the rounded polytope onto a
-#' uniform sample of \eqn{\mathcal{P}}. Redundant constraints distort the ellipsoid, hence
-#' \code{\link{pol.exfoliate}()} should be applied first.
+#' uniform sample of \eqn{\mathcal{P}}. Redundant constraints distort the ellipsoid: this
+#' is the last step of the pre-processing, after the exfoliation by
+#' \code{\link{lim.exfoliate}()} and the reduction by \code{\link{lim.redpol}()}.
 #'
 #' @param G A matrix corresponding to \code{G} in the description of the polytope \eqn{\mathcal{P}}.
 #' @param H A numeric vector corresponding to \code{H} in the description of the polytope \eqn{\mathcal{P}}.

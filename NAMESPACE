@@ -16,7 +16,10 @@ export(pol.round)
 export(red2full)
 export(rlim)
 exportClasses(Hpolytope)
-importFrom(MASS,Null)
+importFrom(MASS,
+  Null,
+  ginv
+)
 importFrom(Rcpp,
   evalCpp,
   loadModule,

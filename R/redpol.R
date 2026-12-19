@@ -7,13 +7,21 @@
 #' \item the matrix \eqn{G'=GZ} and the vector \eqn{H'=H-Gx_0} describing the reduced polytope \eqn{\mathcal{P'}= \{ x \in \mathbb{R}^{n-k}: G'x \geq H'\}} with \eqn{k=\mathtt{rank}(A)}.
 #'  }
 #'  
+#'  The reduction is the second step of the pre-processing: apply first
+#'  \code{\link{lim.exfoliate}()}, which moves to \code{A} every inequality holding as an
+#'  equality on the whole polytope and removes the redundant ones, so that the reduced
+#'  polytope has an interior point.
+#'
 #'  The function \code{full2red()} (resp. \code{red2full()}) turns a sample of points inside the full polytope \eqn{\mathcal{P}} (resp. inside the reduced polytope \eqn{\mathcal{P'}})
 #'  into the sample of corresponding points inside the reduced polytope \eqn{\mathcal{P'}} (resp. the full polytope \eqn{\mathcal{P}}).
 #'
 #'
 #' @param lim A list with four components \code{A}, \code{B}, \code{G} and \code{H} representing
 #' the polytope to be reduced.
-#' @param test A boolean if equal \code{TRUE} checks for additional equalities hidden in inequalities.
+#' @param test A boolean if equal \code{TRUE} checks for unknowns fixed by the inequalities
+#' (range zero, see \code{\link{pol.ranges}()}) and adds them as equalities. It does not see
+#' a fixed combination of unknowns; \code{\link{lim.exfoliate}()} finds them all, after
+#' which the check is unnecessary.
 #'
 #' @return A list with four components; namely:
 #' \itemize{

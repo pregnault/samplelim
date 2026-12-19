@@ -48,14 +48,7 @@ pol.center <- function(A = NULL, B = NULL, G, H, type = c("analytic", "chebyshev
                        x0 = NULL, max_iter = 200L, tol = 1e-10) {
   type <- match.arg(type)
   P <- .pol_check(G, H); G <- P$G; H <- P$H
-  if (length(A) == 0L) A <- NULL
-  if (!is.null(A)) {
-    if (is.data.frame(A)) A <- as.matrix(A)
-    if (is.vector(A)) A <- t(A)
-    B <- as.numeric(B)
-    if (ncol(A) != ncol(G) || nrow(A) != length(B))
-      stop("A, B and G have incompatible dimensions.")
-  }
+  E <- .pol_check_eq(A, B, G); A <- E$A; B <- E$B
 
   # x = c + Z z, the columns of Z being an orthonormal basis of the directions of
   # {Ax = B}; s_i is the norm of g_i within these directions, zero for an inequality
@@ -103,7 +96,7 @@ lim.center <- function(lim, type = c("analytic", "chebyshev"), x0 = NULL,
                         max = TRUE)
   if (sol$status != 0L || sol$solution[n + 1L] <= sqrt(.Machine$double.eps))
     stop("No interior point found: the polytope is empty, unbounded, or flat ",
-         "(some inequality holds as an equality on the whole polytope).")
+         "(some inequality holds as an equality on the whole polytope: see lim.exfoliate()).")
   list(center = sol$solution[seq_len(n)], radius = sol$solution[n + 1L])
 }
 
