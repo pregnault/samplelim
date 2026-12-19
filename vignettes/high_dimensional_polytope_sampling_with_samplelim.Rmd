@@ -229,7 +229,7 @@ q <- 0.025
 RL <- coda::raftery.diag(data = sample, q=q)
 RL
 ```
-Note that the value of the flow "FIX->PHY" is here greater than 5, indicating a strong auto-correlation.
+Note that no flow has here a dependence factor greater than 5: the rounding of the polytope (see [below](#preprocessing)) reduces the auto-correlation.
 
 The maximum burn-in value and estimate sample size are to be used to improve the sampling.
 ```{r RL_diag2, eval=FALSE}
@@ -305,16 +305,16 @@ mirror_sample <- rlim(model)
 
 ### Adjusting the value of the jump
 
-The choice of the jump is of real importance even if finding an optimal value is a difficult task. By default, `{samplelim}` uses an "adaptative jump" defined as one tenth of each range of the [reduced polytope](#reduced_polytope).
+The choice of the jump is of real importance even if finding an optimal value is a difficult task. By default, `{samplelim}` uses an "adaptative jump" defined as one tenth of each range of the polytope actually sampled, that is, after its pre-processing (see below).
 
 ```{r jump_ex1}
 # Sampling with default jump (adaptative jump)
 default_jump_sample <- rlim(model, nsamp = 1000, type="MiW")
 
 # Get the value of the adaptative jump
-# Reduce the polytope
-model_reduced <- lim.redpol(model)
-# Obtain the ranges of the reduced polytope and divide them by 10
+# Pre-process the polytope as rlim() does
+model_reduced <- lim.round(lim.redpol(lim.exfoliate(model)))
+# Obtain the ranges of this polytope and divide them by 10
 ada_jump <- pol.ranges(G=model_reduced$G,H=model_reduced$H)[,3]/10
 ada_jump
 ```
@@ -337,6 +337,17 @@ n
 sigma2_vec= rep(4,n)
 # Sample with chosen jump vector
 sample_miw <- rlim(model, nsamp = 1000, type = "MiW", jmp=sigma2_vec)
+```
+
+### Pre-processing of the polytope {#preprocessing}
+
+Before sampling, `rlim()` applies three steps to the polytope, in this order: `lim.exfoliate()` (implicit equalities and redundant constraints), `lim.redpol()` (see the [reduced polytope](#reduced_polytope)) and `lim.round()` (change of coordinates that makes the polytope less elongated). Each one can be turned off with the arguments `exfoliate`, `reduce` and `round`, and the functions can be applied by hand in another order.
+
+```{r preprocess_ex}
+# Without rounding
+sample_not_rounded <- rlim(model, nsamp = 1000, round = FALSE)
+# What became of each inequality of the model
+table(lim.exfoliate(model)$status$G)
 ```
 
 ## Create reproducible examples

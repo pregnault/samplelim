@@ -16,7 +16,10 @@ rlim(
   nsim = NULL,
   starting_point = NULL,
   tol = sqrt(.Machine$double.eps),
-  seed = NULL
+  seed = NULL,
+  exfoliate = TRUE,
+  reduce = TRUE,
+  round = TRUE
 )
 }
 \arguments{
@@ -51,11 +54,17 @@ If not \code{NULL} (the default value), then \env{nsamp} is set to \code{(nsim-b
 See \emph{Details} Section below.}
 
 \item{starting_point}{A numeric vector giving the coordinates of a point inside the polytope, 
-used as starting point in the MCMC algorithm.}
+used as starting point in the MCMC algorithm. Its coordinates are those of the unknowns
+of \env{lim}, whatever the pre-processing. It must satisfy the equality constraints, up to
+\env{tol}, and be strictly inside the polytope.}
 
 \item{tol}{A numeric value specifying the tolerance for numeric computations.}
 
 \item{seed}{An integer used to set the seed of the PRNG.}
+
+\item{exfoliate, reduce, round}{Logical values, all \code{TRUE} by default: the steps of the
+pre-processing applied to \env{lim} before sampling, in this order; see the section
+\emph{Pre-processing} below. Ignored when \env{Hpol} is used.}
 }
 \value{
 A \code{nsamp}*\code{p} matrix whose rows are the coordinates of the \code{nsamp} points
@@ -121,13 +130,39 @@ If \env{jmp} is \code{NULL} (default), it is computed automatically,
 depending the \env{type} (MiW or BiW). Precisely,
 \itemize{
  \item if \env{type} is \code{"MiW"}, then \env{jmp} is a random vector of length 
- equal to the dimension of the reduced polytope. 
- It is equal to the ranges of the reduced polytope divided by \env{scale} 
+ equal to the dimension of the polytope actually sampled, that is, after the
+ pre-processing described below.
+ It is equal to the ranges of this polytope divided by \env{scale} 
  (default for \env{scale} is 10);
  \item if \env{type} is \code{"BiW"}, the \env{jmp} is a single value 
- equal to the radius of the largest ball included in the reduced polytope.
+ equal to \eqn{4\sqrt{d}} times the radius of the largest ball included in this
+ polytope, \eqn{d} being its dimension.
 }
 }
+\section{Pre-processing}{
+
+Before sampling, \env{lim} is exfoliated by \code{\link{lim.exfoliate}()}, reduced by
+\code{\link{lim.redpol}()} if it has equality constraints, and rounded by
+\code{\link{lim.round}()}. These steps do not change the polytope, up to the tolerances
+of \code{\link{lim.exfoliate}()}, but change the points drawn with a given \env{seed},
+and the coordinates in which \env{jmp} is applied: those of the rounded polytope by
+default, of the reduced one if \env{round} is \code{FALSE}. Unless \env{starting_point} is
+given, the walk starts at a center of the polytope; a polytope without equality
+constraints that is not rounded, at the origin if it is an interior point.
+
+A polytope with coefficients of very different sizes in the same row of \code{G} (1 and
+\eqn{10^8}) may be refused once exfoliated: rescale its unknowns, or set
+\env{exfoliate} to \code{FALSE}.
+
+Each step can be turned off. The walks need a polytope without equality constraints:
+\code{reduce = FALSE} is an error if there are any, declared or found by the exfoliation.
+
+To apply the steps in another order, call the functions by hand, sample the result with
+the three arguments set to \code{FALSE}, and go back to the unknowns with
+\code{\link{red2full}()}; see the examples. The only constraint on the order is that the
+rounding needs a polytope without equality constraints.
+}
+
 \examples{
 # Create a lim object from a Description file
 DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
@@ -150,6 +185,14 @@ sample1 <- rlim(lim= BOWF, nsamp = 20, burn = 50, thin =10, seed = 123)
 # sampled before burn-in and thinning) nsim can be set
 sample2 <- rlim(lim = BOWF, nsim = 250, burn = 50, thin = 10, seed = 123)
 all(sample1 == sample2)
+# Without rounding
+rlim(lim = BOWF, nsamp = 20, seed = 123, round = FALSE)
+# Pre-processing in another order: reduce, round, then exfoliate
+pre <- lim.exfoliate(lim.round(lim.redpol(BOWF)))
+table(pre$status$G)
+sample3 <- rlim(pre, nsamp = 20, seed = 123,
+                exfoliate = FALSE, reduce = FALSE, round = FALSE)
+head(red2full(sample3, pre$x0, pre$Z))
 }
 \references{
 {

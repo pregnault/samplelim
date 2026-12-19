@@ -27,7 +27,12 @@
 # 'whether \code{"MiW"} for the Mirror Walk or \code{"BiW"} for the Billard Walk. 
 #' See \emph{Details} Section below.
 #' @param starting_point A numeric vector giving the coordinates of a point inside the polytope, 
-#' used as starting point in the MCMC algorithm.
+#' used as starting point in the MCMC algorithm. Its coordinates are those of the unknowns
+#' of \env{lim}, whatever the pre-processing. It must satisfy the equality constraints, up to
+#' \env{tol}, and be strictly inside the polytope.
+#' @param exfoliate,reduce,round Logical values, all \code{TRUE} by default: the steps of the
+#' pre-processing applied to \env{lim} before sampling, in this order; see the section
+#' \emph{Pre-processing} below. Ignored when \env{Hpol} is used.
 #' @param tol A numeric value specifying the tolerance for numeric computations.
 #' @param seed An integer used to set the seed of the PRNG.
 #'
@@ -96,13 +101,37 @@
 #' depending the \env{type} (MiW or BiW). Precisely,
 #' \itemize{
 #'  \item if \env{type} is \code{"MiW"}, then \env{jmp} is a random vector of length 
-#'  equal to the dimension of the reduced polytope. 
-#'  It is equal to the ranges of the reduced polytope divided by \env{scale} 
+#'  equal to the dimension of the polytope actually sampled, that is, after the
+#'  pre-processing described below.
+#'  It is equal to the ranges of this polytope divided by \env{scale} 
 #'  (default for \env{scale} is 10);
 #'  \item if \env{type} is \code{"BiW"}, the \env{jmp} is a single value 
-#'  equal to the radius of the largest ball included in the reduced polytope.
+#'  equal to \eqn{4\sqrt{d}} times the radius of the largest ball included in this
+#'  polytope, \eqn{d} being its dimension.
 #' }
 #' 
+#' @section Pre-processing:
+#' Before sampling, \env{lim} is exfoliated by \code{\link{lim.exfoliate}()}, reduced by
+#' \code{\link{lim.redpol}()} if it has equality constraints, and rounded by
+#' \code{\link{lim.round}()}. These steps do not change the polytope, up to the tolerances
+#' of \code{\link{lim.exfoliate}()}, but change the points drawn with a given \env{seed},
+#' and the coordinates in which \env{jmp} is applied: those of the rounded polytope by
+#' default, of the reduced one if \env{round} is \code{FALSE}. Unless \env{starting_point} is
+#' given, the walk starts at a center of the polytope; a polytope without equality
+#' constraints that is not rounded, at the origin if it is an interior point.
+#'
+#' A polytope with coefficients of very different sizes in the same row of \code{G} (1 and
+#' \eqn{10^8}) may be refused once exfoliated: rescale its unknowns, or set
+#' \env{exfoliate} to \code{FALSE}.
+#'
+#' Each step can be turned off. The walks need a polytope without equality constraints:
+#' \code{reduce = FALSE} is an error if there are any, declared or found by the exfoliation.
+#'
+#' To apply the steps in another order, call the functions by hand, sample the result with
+#' the three arguments set to \code{FALSE}, and go back to the unknowns with
+#' \code{\link{red2full}()}; see the examples. The only constraint on the order is that the
+#' rounding needs a polytope without equality constraints.
+#'
 #' @examples
 #' # Create a lim object from a Description file
 #' DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
@@ -125,6 +154,14 @@
 #' # sampled before burn-in and thinning) nsim can be set
 #' sample2 <- rlim(lim = BOWF, nsim = 250, burn = 50, thin = 10, seed = 123)
 #' all(sample1 == sample2)
+#' # Without rounding
+#' rlim(lim = BOWF, nsamp = 20, seed = 123, round = FALSE)
+#' # Pre-processing in another order: reduce, round, then exfoliate
+#' pre <- lim.exfoliate(lim.round(lim.redpol(BOWF)))
+#' table(pre$status$G)
+#' sample3 <- rlim(pre, nsamp = 20, seed = 123,
+#'                 exfoliate = FALSE, reduce = FALSE, round = FALSE)
+#' head(red2full(sample3, pre$x0, pre$Z))
 #' @seealso \code{\link{df2lim}()} for creating an lim object from a declaration file, 
 #' \link{Hpolytope-class} for class Hpolytope.
 #' @references {
@@ -147,7 +184,8 @@ rlim<- function(lim, Hpol = NULL,
                 thin = 1, burn = 0, nsamp = 3000, nsim = NULL,
                 starting_point = NULL, 
                 tol = sqrt(.Machine$double.eps), 
-                seed = NULL){
+                seed = NULL,
+                exfoliate = TRUE, reduce = TRUE, round = TRUE){
 
   automatedjump <- function(G,H,scale)   {
     ranges<-pol.ranges(G=G,H=H)[,3]
@@ -156,6 +194,8 @@ rlim<- function(lim, Hpol = NULL,
   }
   
   if (!is.null(lim) && !is.null(lim$G) && !is.null(lim$H)){
+  # Pre-processing, first step: implicit equalities and redundant constraints.
+  if (exfoliate && is.null(Hpol)) lim <- lim.exfoliate(lim)
   # Extracting from lim, the matrices of equalities and inequalities defining the polytope.
   A <- lim$A
   B <- lim$B
@@ -174,18 +214,29 @@ rlim<- function(lim, Hpol = NULL,
   }
   # If Hpol is NULL (default), the reduced polytope is computed, as a Hpolytope object.
   if (is.null(Hpol)){
-    if(is.null(A)){
-      x0<-0
-      Z<-diag(ncol(G))
-      g=G
-      h=as.numeric(H)
-    }else{
-      full_pol <-lim.redpol(lim)
-      x0<-full_pol$x0
-      Z<-full_pol$Z
-      g=full_pol$G
-      h=as.numeric(full_pol$H)
-      
+    if (length(A) == 0L) {
+      red <- list(G = G, H = as.numeric(H), x0 = numeric(ncol(G)), Z = diag(ncol(G)))
+    } else if (reduce) {
+      # Exfoliated, the polytope has no hidden equality left to search for.
+      red <- lim.redpol(lim, test = !exfoliate)
+    } else {
+      stop("The polytope has equality constraints (declared, or found by the exfoliation): ",
+           "it cannot be sampled without reduction, set reduce = TRUE.")
+    }
+    if (round) red <- lim.round(red)
+    x0 <- red$x0
+    Z <- red$Z
+    g <- red$G
+    h <- as.numeric(red$H)
+    if (!is.null(starting_point)) {
+      p <- as.numeric(starting_point)
+      if (length(p) != ncol(G) || any(!is.finite(p)))
+        stop("starting_point must have one finite coordinate per unknown of lim.")
+      starting_point <- as.numeric(full2red(t(p), x0, Z))
+      if (max(abs(x0 + Z %*% starting_point - p)) > tol * max(1, abs(p)))
+        stop("starting_point does not satisfy the equality constraints of the polytope.")
+      if (any(g %*% starting_point - h < tol * sqrt(rowSums(g^2))))
+        stop("starting_point must be strictly inside the polytope.")
     }
     # P: reduced polytope
     P <- Hpolytope(A = -g, b = -h)
@@ -227,12 +278,15 @@ rlim<- function(lim, Hpol = NULL,
   # interior point close to one, when pol.center() projected it onto {Ax = B}): the walk
   # starts there, so that volesti does not compute its inner ball with lp_solve, which
   # may fail at the origin. For BiW, L is the step length volesti would take, 4 sqrt(d) r.
+  # Rounded by lim.round(), it has its analytic center there instead.
   # Zero rows of g (inequalities constant on {Ax = B}) always hold and are left out.
   nz <- rowSums(g != 0) > 0
-  if (is.null(Hpol) && !is.null(A) && is.null(starting_point) && all(h[nz] < 0)) {
+  if (is.null(Hpol) && is.null(starting_point) && all(h[nz] < 0)) {
     random_walk<-c(random_walk,list("starting_point"=numeric(ncol(g))))
     if (type=="BiW" && is.null(jmp)){
-      r <- min(-h[nz] / sqrt(rowSums(g[nz, , drop = FALSE]^2)))
+      # The origin is a Chebyshev center only if the reduction is the last step.
+      r <- if (round || length(A) == 0L) pol.center(G = g, H = h, type = "chebyshev")$radius else
+        min(-h[nz] / sqrt(rowSums(g[nz, , drop = FALSE]^2)))
       random_walk<-c(random_walk,list("L"=4*sqrt(ncol(g))*r))
     }
   }

@@ -144,3 +144,80 @@ test_that("rlim() stays in the polytope where volesti's lp_solve fails", {
     expect_gt(min(BOWF$G %*% t(samp) - BOWF$H), -1e-8)
   }
 })
+
+# Tests on the pre-processing steps of rlim ----
+
+# Largest violation of the equalities, smallest margin of the inequalities
+.viol <- function(lim, x) c(if (length(lim$A)) max(abs(lim$A %*% t(x) - lim$B)) else 0,
+                            min(lim$G %*% t(x) - lim$H))
+
+test_that("rlim() samples the polytope with any combination of steps", {
+  DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
+  BOWF <- df2lim(DF)
+  square <- list(G = rbind(diag(2), -diag(2), c(1, 1)), H = c(0, 0, -1, -1, -1))
+  # x1 + x2 >= 1 and x3 + x4 >= 1 force x1 + x2 = 1: found without exfoliation too
+  hidden <- list(A = matrix(1, 1, 4), B = 2,
+                 G = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4)),
+                 H = c(1, 1, rep(0, 4), rep(-1, 4)))
+  for (type in c("BiW", "MiW")) for (e in c(TRUE, FALSE)) for (o in c(TRUE, FALSE)) {
+    v <- .viol(BOWF, rlim(BOWF, nsamp = 100, seed = 1, type = type, exfoliate = e, round = o))
+    expect_lt(v[1], 1e-8)
+    expect_gt(v[2], -1e-8)
+    expect_error(rlim(BOWF, nsamp = 10, type = type, exfoliate = e, reduce = FALSE, round = o),
+                 "reduce = TRUE")
+    x <- rlim(hidden, nsamp = 100, seed = 1, type = type, exfoliate = e, round = o)
+    expect_lt(max(abs(x[, 1] + x[, 2] - 1)), 1e-8)
+    expect_gt(.viol(hidden, x)[2], -1e-8)
+    # without equalities, the reduction has nothing to do
+    for (r in c(TRUE, FALSE)) {
+      x <- rlim(square, nsamp = 100, seed = 1, type = type, exfoliate = e, reduce = r, round = o)
+      expect_gt(.viol(square, x)[2], -1e-8)
+    }
+  }
+})
+
+test_that("the steps can be applied by hand in any order before rlim()", {
+  DF <- system.file("extdata", "DeclarationFileBOWF-short.txt", package = "samplelim")
+  hidden <- list(A = matrix(1, 1, 4), B = 2,
+                 G = rbind(c(1, 1, 0, 0), c(0, 0, 1, 1), diag(4), -diag(4)),
+                 H = c(1, 1, rep(0, 4), rep(-1, 4)))
+  E <- lim.exfoliate; R <- lim.redpol; O <- lim.round
+  for (lim in list(df2lim(DF), hidden)) {
+    status <- E(lim)$status
+    for (pre in list(O(R(E(lim))), O(E(R(lim))), E(O(R(lim))))) {
+      expect_identical(pre$status, status)
+      for (type in c("BiW", "MiW")) {
+        y <- rlim(pre, nsamp = 100, seed = 1, type = type,
+                  exfoliate = FALSE, reduce = FALSE, round = FALSE)
+        v <- .viol(lim, red2full(y, pre$x0, pre$Z))
+        expect_lt(v[1], 1e-8)
+        expect_gt(v[2], -1e-8)
+      }
+    }
+  }
+  # the default of rlim() is exfoliate, reduce, round
+  BOWF <- df2lim(DF)
+  pre <- O(R(E(BOWF), test = FALSE))
+  for (type in c("BiW", "MiW")) {
+    y <- rlim(pre, nsamp = 100, seed = 1, type = type,
+              exfoliate = FALSE, reduce = FALSE, round = FALSE)
+    expect_equal(unname(rlim(BOWF, nsamp = 100, seed = 1, type = type)),
+                 unname(red2full(y, pre$x0, pre$Z)))
+  }
+})
+
+test_that("starting_point is given in the coordinates of the unknowns", {
+  lim <- list(A = matrix(1, 1, 3), B = 1, G = diag(3), H = rep(0, 3))
+  p <- c(0.2, 0.3, 0.5)
+  for (o in c(TRUE, FALSE)) {
+    # a tiny jump: the first point stays next to the starting point
+    x <- rlim(lim, nsamp = 1, seed = 1, jmp = rep(1e-9, 2), starting_point = p, round = o)
+    expect_equal(as.numeric(x), p, tolerance = 1e-6)
+  }
+  start <- function(p) rlim(lim, nsamp = 1, starting_point = p)
+  expect_error(start(0.2), "one finite coordinate per unknown")
+  expect_error(start(c(0.2, 0.3, NA)), "one finite coordinate per unknown")
+  expect_error(start(c(3, 3, 3)), "equality constraints")
+  expect_error(start(c(1, 0, 0)), "strictly inside")
+  expect_error(start(c(2, -0.5, -0.5)), "strictly inside")
+})
