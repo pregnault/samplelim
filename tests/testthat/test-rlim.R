@@ -204,6 +204,10 @@ test_that("the steps can be applied by hand in any order before rlim()", {
     expect_equal(unname(rlim(BOWF, nsamp = 100, seed = 1, type = type)),
                  unname(red2full(y, pre$x0, pre$Z)))
   }
+  pre <- O(R(BOWF))
+  y <- rlim(pre, nsamp = 100, seed = 1, exfoliate = FALSE, reduce = FALSE, round = FALSE)
+  expect_equal(unname(rlim(BOWF, nsamp = 100, seed = 1, exfoliate = FALSE)),
+               unname(red2full(y, pre$x0, pre$Z)))
 })
 
 test_that("starting_point is given in the coordinates of the unknowns", {
@@ -229,22 +233,37 @@ test_that("the billiard walk moves from a given starting point", {
     x <- rlim(lim, nsamp = 500, seed = 1, type = "BiW", round = o, starting_point = c(0.3, 0.7))
     expect_gt(min(apply(x, 2, sd)), 0.2)
   }
+  # the step length is 4 sqrt(d) r: the square [-1, 3]^2 has a radius r = 2, although the
+  # walk starts at the origin, at a distance 1 from its sides
+  square$H <- c(-1, -1, -3, -3)
+  f <- function(...) rlim(square, nsamp = 20, seed = 1, type = "BiW", round = FALSE, ...)
+  expect_equal(f(), f(jmp = 8 * sqrt(2)), tolerance = 1e-8)
   P <- Hpolytope(A = -square$G, b = -square$H)
   x <- suppressWarnings(rlim(NULL, Hpol = P, nsamp = 500, seed = 1, type = "BiW",
                              starting_point = c(0.3, 0.7)))
   expect_gt(min(apply(x, 2, sd)), 0.2)
 })
 
-test_that("a flat or unbounded polytope is refused rather than badly sampled", {
+test_that("a flat polytope, or a default jump with an infinite range, is not badly sampled", {
   # the segment x1 = x2 of the unit square, written with two inequalities
   flat <- list(G = rbind(c(1, -1), c(-1, 1), diag(2), -diag(2)), H = c(0, 0, 0, 0, -1, -1))
   strip <- list(G = rbind(c(1, 0), c(-1, 0)), H = c(0, -1))
-  for (type in c("BiW", "MiW"))
-    expect_error(rlim(flat, nsamp = 10, type = type, exfoliate = FALSE, round = FALSE),
-                 "lim.exfoliate")
-  x <- rlim(flat, nsamp = 100, seed = 1)
-  expect_lt(max(abs(x[, 1] - x[, 2])), 1e-8)
+  for (type in c("BiW", "MiW")) for (e in c(TRUE, FALSE)) for (o in c(TRUE, FALSE)) {
+    expect_error(rlim(flat, nsamp = 10, type = type, exfoliate = e, reduce = FALSE, round = o),
+                 "reduce = TRUE|lim.exfoliate")
+    # reduced without exfoliation too, although it declares no equality
+    x <- rlim(flat, nsamp = 100, seed = 1, type = type, exfoliate = e, round = o)
+    expect_lt(max(abs(x[, 1] - x[, 2])), 1e-8)
+    expect_gt(sd(x[, 1]), 0.1)
+  }
   expect_error(suppressWarnings(rlim(strip, nsamp = 10, round = FALSE)), "No default jump")
+})
+
+test_that("exfoliate, reduce and round are TRUE or FALSE", {
+  square <- list(G = rbind(diag(2), -diag(2)), H = rep(-1, 4))
+  for (step in c("exfoliate", "reduce", "round")) for (value in list(2, "no", NA, c(TRUE, FALSE), NULL))
+    expect_error(do.call(rlim, c(list(square, nsamp = 1), stats::setNames(list(value), step))),
+                 "must be TRUE or FALSE")
 })
 
 test_that("a starting point is accepted on an elongated polytope", {

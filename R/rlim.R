@@ -112,7 +112,8 @@
 #' 
 #' @section Pre-processing:
 #' Before sampling, \env{lim} is exfoliated by \code{\link{lim.exfoliate}()}, reduced by
-#' \code{\link{lim.redpol}()} if it has equality constraints, and rounded by
+#' \code{\link{lim.redpol}()} if it has equality constraints, declared or hidden in the
+#' inequalities, and rounded by
 #' \code{\link{lim.round}()}. These steps do not change the polytope, up to the tolerances
 #' of \code{\link{lim.exfoliate}()}, but change the points drawn with a given \env{seed},
 #' and the coordinates in which \env{jmp} is applied: those of the rounded polytope by
@@ -183,6 +184,10 @@ rlim<- function(lim, Hpol = NULL,
                 seed = NULL,
                 exfoliate = TRUE, reduce = TRUE, round = TRUE){
 
+  if (is.null(Hpol) && !all(vapply(list(exfoliate, reduce, round),
+                                   function(o) isTRUE(o) || isFALSE(o), NA)))
+    stop("exfoliate, reduce and round must be TRUE or FALSE.")
+
   automatedjump <- function(G,H,scale)   {
     ranges<-pol.ranges(G=G,H=H)[,3]
     if (any(!is.finite(ranges)))
@@ -212,7 +217,11 @@ rlim<- function(lim, Hpol = NULL,
   }
   # If Hpol is NULL (default), the reduced polytope is computed, as a Hpolytope object.
   if (is.null(Hpol)){
-    if (length(A) == 0L) {
+    # Without exfoliation, a flat polytope may hide equalities: lim.redpol() finds them.
+    hidden <- length(A) == 0L && reduce && !exfoliate &&
+      inherits(try(pol.center(G = G, H = H, type = "chebyshev"), silent = TRUE), "try-error") &&
+      any(pol.exfoliate(G = G, H = H)$implicit)
+    if (length(A) == 0L && !hidden) {
       red <- list(G = G, H = as.numeric(H), x0 = numeric(ncol(G)), Z = diag(ncol(G)))
     } else if (reduce) {
       # Exfoliated, the polytope has no hidden equality left to search for.

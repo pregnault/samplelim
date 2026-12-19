@@ -142,7 +142,8 @@ depending the \env{type} (MiW or BiW). Precisely,
 \section{Pre-processing}{
 
 Before sampling, \env{lim} is exfoliated by \code{\link{lim.exfoliate}()}, reduced by
-\code{\link{lim.redpol}()} if it has equality constraints, and rounded by
+\code{\link{lim.redpol}()} if it has equality constraints, declared or hidden in the
+inequalities, and rounded by
 \code{\link{lim.round}()}. These steps do not change the polytope, up to the tolerances
 of \code{\link{lim.exfoliate}()}, but change the points drawn with a given \env{seed},
 and the coordinates in which \env{jmp} is applied: those of the rounded polytope by
