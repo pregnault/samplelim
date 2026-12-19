@@ -221,3 +221,28 @@ test_that("starting_point is given in the coordinates of the unknowns", {
   expect_error(start(c(1, 0, 0)), "strictly inside")
   expect_error(start(c(2, -0.5, -0.5)), "strictly inside")
 })
+
+test_that("the billiard walk moves from a given starting point", {
+  square <- list(G = rbind(diag(2), -diag(2)), H = c(0, 0, -1, -1))
+  simplex <- list(A = matrix(1, 1, 2), B = 1, G = diag(2), H = c(0, 0))
+  for (lim in list(square, simplex)) for (o in c(TRUE, FALSE)) {
+    x <- rlim(lim, nsamp = 500, seed = 1, type = "BiW", round = o, starting_point = c(0.3, 0.7))
+    expect_gt(min(apply(x, 2, sd)), 0.2)
+  }
+  P <- Hpolytope(A = -square$G, b = -square$H)
+  x <- suppressWarnings(rlim(NULL, Hpol = P, nsamp = 500, seed = 1, type = "BiW",
+                             starting_point = c(0.3, 0.7)))
+  expect_gt(min(apply(x, 2, sd)), 0.2)
+})
+
+test_that("a flat or unbounded polytope is refused rather than badly sampled", {
+  # the segment x1 = x2 of the unit square, written with two inequalities
+  flat <- list(G = rbind(c(1, -1), c(-1, 1), diag(2), -diag(2)), H = c(0, 0, 0, 0, -1, -1))
+  strip <- list(G = rbind(c(1, 0), c(-1, 0)), H = c(0, -1))
+  for (type in c("BiW", "MiW"))
+    expect_error(rlim(flat, nsamp = 10, type = type, exfoliate = FALSE, round = FALSE),
+                 "lim.exfoliate")
+  x <- rlim(flat, nsamp = 100, seed = 1)
+  expect_lt(max(abs(x[, 1] - x[, 2])), 1e-8)
+  expect_error(suppressWarnings(rlim(strip, nsamp = 10, round = FALSE)), "No default jump")
+})

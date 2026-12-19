@@ -189,6 +189,8 @@ rlim<- function(lim, Hpol = NULL,
 
   automatedjump <- function(G,H,scale)   {
     ranges<-pol.ranges(G=G,H=H)[,3]
+    if (any(!is.finite(ranges)))
+      stop("No default jump: some range of the polytope is infinite, or not found.")
     return(ranges/scale)
     
   }
@@ -280,16 +282,17 @@ rlim<- function(lim, Hpol = NULL,
   # may fail at the origin. For BiW, L is the step length volesti would take, 4 sqrt(d) r.
   # Rounded by lim.round(), it has its analytic center there instead.
   # Zero rows of g (inequalities constant on {Ax = B}) always hold and are left out.
+  # Given a starting point, volesti does not compute L, and the walk would not move.
   nz <- rowSums(g != 0) > 0
-  if (is.null(Hpol) && is.null(starting_point) && all(h[nz] < 0)) {
-    random_walk<-c(random_walk,list("starting_point"=numeric(ncol(g))))
-    if (type=="BiW" && is.null(jmp)){
-      # The origin is a Chebyshev center only if the reduction is the last step.
-      r <- if (round || length(A) == 0L) pol.center(G = g, H = h, type = "chebyshev")$radius else
-        min(-h[nz] / sqrt(rowSums(g[nz, , drop = FALSE]^2)))
-      random_walk<-c(random_walk,list("L"=4*sqrt(ncol(g))*r))
-    }
-  }
+  inside <- all(h[nz] < 0)
+  if (is.null(Hpol) && is.null(starting_point) && inside) starting_point <- numeric(ncol(g))
+  # The origin is a Chebyshev center only if the reduction is the last step. Otherwise,
+  # pol.center() also stops on a flat polytope, on which the walks fail without a message.
+  r <- if (is.null(Hpol) && length(A) > 0L && !round && inside)
+    min(-h[nz] / sqrt(rowSums(g[nz, , drop = FALSE]^2))) else
+    pol.center(G = g, H = h, type = "chebyshev")$radius
+  if (type=="BiW" && is.null(jmp) && !is.null(starting_point))
+    random_walk<-c(random_walk,list("L"=4*sqrt(ncol(g))*r))
   if (!is.null(thin)){
     random_walk<-c(random_walk,list("walk_length"=thin))
   }
